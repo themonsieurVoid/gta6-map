@@ -31,6 +31,28 @@ const FOUND_KEY = 'gta6map.found'
 const CUSTOM_KEY = 'gta6map.custom'
 const PLAYER_POS_KEY = 'gta6map.playerPos'
 const SYNC_CODE_KEY = 'sync_code'
+const SYNC_UPDATED_AT_KEY = 'gta6map.syncUpdatedAt'
+const SYNC_POLL_MS = 15_000
+const MIN_AUTO_PULL_GAP_MS = 2_000
+
+interface RemoteSyncPayload {
+  code?: string
+  foundIds?: unknown
+  chapter?: unknown
+  updatedAt?: unknown
+}
+
+type RemoteSyncResult =
+  | { ok: true; code: string; foundIds: string[]; chapter: ChapterId | null; updatedAt: number }
+  | { ok: false; status: number }
+
+function setsEqual(a: Set<string>, b: Set<string>): boolean {
+  if (a.size !== b.size) return false
+  for (const v of a) {
+    if (!b.has(v)) return false
+  }
+  return true
+}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -132,10 +154,25 @@ export default function App() {
   })
   const [syncOpen, setSyncOpen] = useState(false)
   const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
+  const [localEditSeq, setLocalEditSeq] = useState(0)
   const [legalTab, setLegalTab] = useState<LegalTab | null>(null)
   const isIos = useMemo(detectIos, [])
   const deepLinkHandled = useRef(false)
-  const skipNextAutoSync = useRef(true)
+
+  const foundRef = useRef(found)
+  const chapterIdRef = useRef(chapterId)
+  foundRef.current = found
+  chapterIdRef.current = chapterId
+
+  const lastSyncedUpdatedAtRef = useRef<number>(load<number>(SYNC_UPDATED_AT_KEY, 0))
+  const pendingLocalDiffRef = useRef<{
+    added: Set<string>
+    removed: Set<string>
+    chapterDirty: boolean
+  }>({ added: new Set(), removed: new Set(), chapterDirty: false })
+  const pullInFlightRef = useRef(false)
+  const lastPullAtRef = useRef(0)
+  const pushTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => localStorage.setItem(FOUND_KEY, JSON.stringify([...found])), [found])
   useEffect(() => localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom)), [custom])
@@ -209,40 +246,187 @@ export default function App() {
   }, [])
   const closeLegal = useCallback(() => setLegalTab(null), [])
 
-  const pushProgressToCloud = useCallback(
-    async (code: string, foundSet: Set<string>, chapter: ChapterId | null) => {
-      setSyncStatus('syncing')
+  const saveSyncUpdatedAt = useCallback((ts: number) => {
+    lastSyncedUpdatedAtRef.current = ts
+    try {
+      if (ts > 0) localStorage.setItem(SYNC_UPDATED_AT_KEY, JSON.stringify(ts))
+      else localStorage.removeItem(SYNC_UPDATED_AT_KEY)
+    } catch {
+      // ignore storage errors
+    }
+  }, [])
+
+  const fetchRemoteSync = useCallback(async (code: string): Promise<RemoteSyncResult> => {
+    const res = await fetch(`/api/sync/${encodeURIComponent(code)}?_t=${Date.now()}`, {
+      cache: 'no-store',
+    })
+    if (!res.ok) return { ok: false, status: res.status }
+    const data = (await res.json()) as RemoteSyncPayload
+    const foundIds = Array.isArray(data.foundIds)
+      ? data.foundIds.filter((id): id is string => typeof id === 'string')
+      : []
+    const chapter =
+      typeof data.chapter === 'string' && data.chapter in CHAPTER_BY_ID
+        ? (data.chapter as ChapterId)
+        : null
+    const updatedAt = typeof data.updatedAt === 'number' ? data.updatedAt : 0
+    const resolvedCode = typeof data.code === 'string' ? data.code : code
+    return { ok: true, code: resolvedCode, foundIds, chapter, updatedAt }
+  }, [])
+
+  /** Pulls latest cloud progress (GET /api/sync/:code) without triggering a counter POST. */
+  const pullProgressFromCloud = useCallback(
+    async (code: string, opts?: { force?: boolean; manual?: boolean }) => {
+      if (pullInFlightRef.current) return
+      const now = Date.now()
+      if (!opts?.force && now - lastPullAtRef.current < MIN_AUTO_PULL_GAP_MS) return
+      // Skip background pull if a local edit debounce is about to merge-and-push
+      if (!opts?.force && pushTimerRef.current !== null) return
+
+      pullInFlightRef.current = true
+      lastPullAtRef.current = now
+      if (opts?.manual) setSyncStatus('syncing')
+
       try {
+        const remote = await fetchRemoteSync(code)
+        if (!remote.ok) {
+          if (opts?.manual) setSyncStatus('error')
+          return
+        }
+
+        const isNewer = remote.updatedAt > lastSyncedUpdatedAtRef.current
+        const hasPendingLocal =
+          pendingLocalDiffRef.current.added.size > 0 ||
+          pendingLocalDiffRef.current.removed.size > 0 ||
+          pendingLocalDiffRef.current.chapterDirty
+
+        if (isNewer || (opts?.force && !hasPendingLocal)) {
+          const remoteSet = new Set(remote.foundIds)
+          if (!setsEqual(remoteSet, foundRef.current)) {
+            setFound(remoteSet)
+          }
+          if (remote.chapter !== chapterIdRef.current) {
+            setChapterId(remote.chapter)
+          }
+          if (remote.updatedAt > 0) {
+            saveSyncUpdatedAt(remote.updatedAt)
+          }
+        }
+        setSyncStatus('synced')
+      } catch {
+        if (opts?.manual) setSyncStatus('error')
+      } finally {
+        pullInFlightRef.current = false
+      }
+    },
+    [fetchRemoteSync, saveSyncUpdatedAt],
+  )
+
+  /** Safe merge-before-push: pulls newer remote marks first, applies local delta on top, then POSTs. */
+  const pushProgressToCloud = useCallback(
+    async (code: string) => {
+      setSyncStatus('syncing')
+      const addedSnap = new Set(pendingLocalDiffRef.current.added)
+      const removedSnap = new Set(pendingLocalDiffRef.current.removed)
+      const chapterDirtySnap = pendingLocalDiffRef.current.chapterDirty
+
+      try {
+        let mergedFound = new Set(foundRef.current)
+        let mergedChapter: ChapterId | null = chapterIdRef.current
+
+        // Check if another device updated the cloud copy more recently before pushing
+        try {
+          const remote = await fetchRemoteSync(code)
+          if (remote.ok && remote.updatedAt > lastSyncedUpdatedAtRef.current) {
+            mergedFound = new Set(remote.foundIds)
+            addedSnap.forEach((id) => mergedFound.add(id))
+            removedSnap.forEach((id) => mergedFound.delete(id))
+            if (!chapterDirtySnap) {
+              mergedChapter = remote.chapter
+            }
+            if (!setsEqual(mergedFound, foundRef.current)) {
+              setFound(mergedFound)
+            }
+            if (mergedChapter !== chapterIdRef.current) {
+              setChapterId(mergedChapter)
+            }
+          }
+        } catch {
+          // Proceed with local snapshot if pre-fetch check fails transiently
+        }
+
         const res = await fetch('/api/sync', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          cache: 'no-store',
           body: JSON.stringify({
             code,
-            foundIds: [...foundSet],
-            ...(chapter ? { chapter } : {}),
+            foundIds: [...mergedFound],
+            ...(mergedChapter ? { chapter: mergedChapter } : {}),
           }),
         })
         if (!res.ok) throw new Error('sync_failed')
+        const data = (await res.json()) as { updatedAt?: number }
+        if (typeof data.updatedAt === 'number') {
+          saveSyncUpdatedAt(data.updatedAt)
+        }
+        // Clear only the diff items that were included in this push
+        addedSnap.forEach((id) => pendingLocalDiffRef.current.added.delete(id))
+        removedSnap.forEach((id) => pendingLocalDiffRef.current.removed.delete(id))
+        if (chapterDirtySnap) {
+          pendingLocalDiffRef.current.chapterDirty = false
+        }
         setSyncStatus('synced')
       } catch {
         setSyncStatus('error')
       }
     },
-    [],
+    [fetchRemoteSync, saveSyncUpdatedAt],
   )
 
-  // Auto-sync found markers and chapter changes with 1.5s debounce when sync_code is linked
+  // Auto-push ONLY on user-initiated local edits (debounced 1.5s) — never triggered by server pulls
   useEffect(() => {
-    if (skipNextAutoSync.current) {
-      skipNextAutoSync.current = false
-      return
-    }
-    if (!syncCode) return
+    if (localEditSeq === 0 || !syncCode) return
     const timer = setTimeout(() => {
-      void pushProgressToCloud(syncCode, found, chapterId)
+      pushTimerRef.current = null
+      void pushProgressToCloud(syncCode)
     }, 1500)
-    return () => clearTimeout(timer)
-  }, [syncCode, found, chapterId, pushProgressToCloud])
+    pushTimerRef.current = timer
+    return () => {
+      clearTimeout(timer)
+      if (pushTimerRef.current === timer) pushTimerRef.current = null
+    }
+  }, [localEditSeq, syncCode, pushProgressToCloud])
+
+  // Auto-pull on page load, tab return (visibilitychange / focus), and 15s active-tab polling
+  useEffect(() => {
+    if (!syncCode) return
+    void pullProgressFromCloud(syncCode, { force: lastSyncedUpdatedAtRef.current === 0 })
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void pullProgressFromCloud(syncCode)
+      }
+    }
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void pullProgressFromCloud(syncCode)
+      }
+    }
+    const interval = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void pullProgressFromCloud(syncCode)
+      }
+    }, SYNC_POLL_MS)
+
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('focus', onFocus)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('focus', onFocus)
+    }
+  }, [syncCode, pullProgressFromCloud])
 
   const handleCreateSyncCode = useCallback(async () => {
     setSyncStatus('syncing')
@@ -250,15 +434,19 @@ export default function App() {
       const res = await fetch('/api/sync', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        cache: 'no-store',
         body: JSON.stringify({
-          foundIds: [...found],
-          ...(chapterId ? { chapter: chapterId } : {}),
+          foundIds: [...foundRef.current],
+          ...(chapterIdRef.current ? { chapter: chapterIdRef.current } : {}),
         }),
       })
       if (!res.ok) throw new Error('sync_failed')
-      const data = (await res.json()) as { code?: string }
+      const data = (await res.json()) as { code?: string; updatedAt?: number }
       if (!data.code) throw new Error('missing_code')
-      skipNextAutoSync.current = true
+      pendingLocalDiffRef.current.added.clear()
+      pendingLocalDiffRef.current.removed.clear()
+      pendingLocalDiffRef.current.chapterDirty = false
+      if (typeof data.updatedAt === 'number') saveSyncUpdatedAt(data.updatedAt)
       localStorage.setItem(SYNC_CODE_KEY, data.code)
       setSyncCode(data.code)
       setSyncStatus('synced')
@@ -267,12 +455,24 @@ export default function App() {
       setSyncStatus('error')
       throw err
     }
-  }, [found, chapterId, t])
+  }, [saveSyncUpdatedAt, t])
 
   const handleSyncNow = useCallback(async () => {
     if (!syncCode) return
-    await pushProgressToCloud(syncCode, found, chapterId)
-  }, [syncCode, found, chapterId, pushProgressToCloud])
+    const hasPendingLocal =
+      pendingLocalDiffRef.current.added.size > 0 ||
+      pendingLocalDiffRef.current.removed.size > 0 ||
+      pendingLocalDiffRef.current.chapterDirty
+    if (hasPendingLocal) {
+      if (pushTimerRef.current) {
+        clearTimeout(pushTimerRef.current)
+        pushTimerRef.current = null
+      }
+      await pushProgressToCloud(syncCode)
+      return
+    }
+    await pullProgressFromCloud(syncCode, { force: true, manual: true })
+  }, [syncCode, pushProgressToCloud, pullProgressFromCloud])
 
   const handleRestoreSyncCode = useCallback(
     async (
@@ -286,39 +486,33 @@ export default function App() {
         return { ok: false, error: 'invalid' }
       }
       try {
-        const res = await fetch(`/api/sync/${encodeURIComponent(normalized)}`, {
-          cache: 'no-store',
-        })
-        if (res.status === 404) return { ok: false, error: 'not_found' }
-        if (!res.ok) return { ok: false, error: 'network' }
-        const data = (await res.json()) as {
-          code?: string
-          foundIds?: unknown
-          chapter?: unknown
+        const remote = await fetchRemoteSync(normalized)
+        if (!remote.ok) {
+          return { ok: false, error: remote.status === 404 ? 'not_found' : 'network' }
         }
-        const restoredIds = Array.isArray(data.foundIds)
-          ? data.foundIds.filter((id): id is string => typeof id === 'string')
-          : []
-        const restoredChapter =
-          typeof data.chapter === 'string' && data.chapter in CHAPTER_BY_ID
-            ? (data.chapter as ChapterId)
-            : null
-        const resolvedCode = typeof data.code === 'string' ? data.code : normalized
 
-        skipNextAutoSync.current = true
-        setFound(new Set(restoredIds))
-        setChapterId(restoredChapter)
-        localStorage.setItem(SYNC_CODE_KEY, resolvedCode)
-        setSyncCode(resolvedCode)
+        if (pushTimerRef.current) {
+          clearTimeout(pushTimerRef.current)
+          pushTimerRef.current = null
+        }
+        pendingLocalDiffRef.current.added.clear()
+        pendingLocalDiffRef.current.removed.clear()
+        pendingLocalDiffRef.current.chapterDirty = false
+
+        setFound(new Set(remote.foundIds))
+        setChapterId(remote.chapter)
+        saveSyncUpdatedAt(remote.updatedAt)
+        localStorage.setItem(SYNC_CODE_KEY, remote.code)
+        setSyncCode(remote.code)
         setSyncStatus('synced')
         setSyncOpen(false)
-        setToast(t.toastSyncRestored(restoredIds.length))
+        setToast(t.toastSyncRestored(remote.foundIds.length))
         return { ok: true }
       } catch {
         return { ok: false, error: 'network' }
       }
     },
-    [t],
+    [fetchRemoteSync, saveSyncUpdatedAt, t],
   )
 
   const handleCopySyncCode = useCallback(
@@ -336,6 +530,14 @@ export default function App() {
   )
 
   const handleUnlinkSyncCode = useCallback(() => {
+    if (pushTimerRef.current) {
+      clearTimeout(pushTimerRef.current)
+      pushTimerRef.current = null
+    }
+    pendingLocalDiffRef.current.added.clear()
+    pendingLocalDiffRef.current.removed.clear()
+    pendingLocalDiffRef.current.chapterDirty = false
+    saveSyncUpdatedAt(0)
     try {
       localStorage.removeItem(SYNC_CODE_KEY)
     } catch {
@@ -344,7 +546,7 @@ export default function App() {
     setSyncCode(null)
     setSyncStatus('idle')
     setToast(t.toastSyncUnlinked)
-  }, [t.toastSyncUnlinked])
+  }, [saveSyncUpdatedAt, t.toastSyncUnlinked])
 
   const allMarkers = useMemo(() => [...MARKERS, ...custom], [custom])
 
@@ -522,8 +724,16 @@ export default function App() {
   const closeFilters = useCallback(() => setFiltersOpen(false), [])
   const openChapter = useCallback(() => setChapterOpen(true), [])
   const closeChapter = useCallback(() => setChapterOpen(false), [])
-  const handleSelectChapter = useCallback((id: ChapterId) => setChapterId(id), [])
-  const handleResetChapter = useCallback(() => setChapterId(null), [])
+  const handleSelectChapter = useCallback((id: ChapterId) => {
+    setChapterId(id)
+    pendingLocalDiffRef.current.chapterDirty = true
+    setLocalEditSeq((v) => v + 1)
+  }, [])
+  const handleResetChapter = useCallback(() => {
+    setChapterId(null)
+    pendingLocalDiffRef.current.chapterDirty = true
+    setLocalEditSeq((v) => v + 1)
+  }, [])
   const handleJumpToChapterMarker = useCallback(
     (markerId: string) => {
       const target = allMarkers.find((m) => m.id === markerId)
@@ -669,11 +879,19 @@ export default function App() {
   const toggleFound = useCallback(
     (id: string) => {
       const willBeFound = !found.has(id)
+      if (willBeFound) {
+        pendingLocalDiffRef.current.added.add(id)
+        pendingLocalDiffRef.current.removed.delete(id)
+      } else {
+        pendingLocalDiffRef.current.removed.add(id)
+        pendingLocalDiffRef.current.added.delete(id)
+      }
       setFound((s) => {
         const n = new Set(s)
         n.has(id) ? n.delete(id) : n.add(id)
         return n
       })
+      setLocalEditSeq((v) => v + 1)
 
       // Auto-advance to next stop on active planned route when current stop is marked Found
       if (willBeFound && plannedRoute.length > 0 && plannedRoute[activeStopIndex]?.id === id) {

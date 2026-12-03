@@ -195,8 +195,10 @@ export interface Translations {
   syncAutoHint: string
   syncStatusSyncing: string
   syncStatusSynced: string
+  syncStatusUpToDate: string
   syncStatusError: string
   syncNowBtn: string
+  syncingNowBtn: string
   syncUnlinkBtn: string
   syncRestoreHeading: string
   syncRestoreDesc: string
@@ -358,10 +360,12 @@ const EN: Translations = {
   syncCopiedBtn: 'Copied ✓',
   syncAutoHint: 'Changes to found spots and chapter auto-sync in the background.',
   syncStatusSyncing: 'Syncing…',
-  syncStatusSynced: 'Synced to cloud',
+  syncStatusSynced: 'Progress is up to date',
+  syncStatusUpToDate: 'Progress is up to date',
   syncStatusError: 'Sync error — retry below',
   syncNowBtn: 'Sync Now',
-  syncUnlinkBtn: 'Unlink device',
+  syncingNowBtn: 'Syncing…',
+  syncUnlinkBtn: 'Unlink',
   syncRestoreHeading: 'Restore from Another Device',
   syncRestoreDesc: 'Enter a sync code from another device to load its progress and keep both devices linked.',
   syncCodePlaceholder: 'e.g. LND-482',
@@ -520,11 +524,13 @@ const RU: Translations = {
   syncCopyBtn: 'Копировать',
   syncCopiedBtn: 'Скопировано ✓',
   syncAutoHint: 'Отмеченные метки и выбранная глава синхронизируются автоматически в фоне.',
-  syncStatusSyncing: 'Сохранение…',
-  syncStatusSynced: 'Синхронизировано',
+  syncStatusSyncing: 'Синхронизация…',
+  syncStatusSynced: 'Прогресс актуален',
+  syncStatusUpToDate: 'Прогресс актуален',
   syncStatusError: 'Ошибка синхронизации',
   syncNowBtn: 'Обновить сейчас',
-  syncUnlinkBtn: 'Отвязать код',
+  syncingNowBtn: 'Обновление…',
+  syncUnlinkBtn: 'Отвязать',
   syncRestoreHeading: 'Загрузить с другого устройства',
   syncRestoreDesc: 'Введите код с другого устройства, чтобы перенести прогресс и связать оба устройства.',
   syncCodePlaceholder: 'Например: LND-482',

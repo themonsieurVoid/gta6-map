@@ -31,6 +31,7 @@ const SyncModal = memo(function SyncModal({
   const { t } = useLang()
   const [inputCode, setInputCode] = useState('')
   const [creating, setCreating] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
   const [restoring, setRestoring] = useState(false)
   const [copied, setCopied] = useState(false)
   const [createErr, setCreateErr] = useState<string | null>(null)
@@ -45,6 +46,8 @@ const SyncModal = memo(function SyncModal({
   }, [open])
 
   if (!open) return null
+
+  const isBusySync = refreshing || syncStatus === 'syncing'
 
   const handleCreate = async () => {
     setCreateErr(null)
@@ -63,6 +66,16 @@ const SyncModal = memo(function SyncModal({
     onCopyCode(syncCode)
     setCopied(true)
     setTimeout(() => setCopied(false), 1800)
+  }
+
+  const handleSyncNow = async () => {
+    if (isBusySync) return
+    setRefreshing(true)
+    try {
+      await onSyncNow()
+    } finally {
+      setRefreshing(false)
+    }
   }
 
   const handleRestore = async (e: FormEvent) => {
@@ -149,55 +162,79 @@ const SyncModal = memo(function SyncModal({
             ) : (
               <>
                 <div className="text-xs text-white/55">{t.syncCodeLabel}</div>
+                <div className="h-12 px-3.5 rounded-xl bg-[#1A1525] border border-accent/55 flex items-center justify-center font-mono text-2xl font-extrabold tracking-[0.18em] text-white select-all">
+                  {syncCode}
+                </div>
+
+                {/* Action buttons: Copy | Sync Now | Unlink */}
                 <div className="flex items-center gap-2">
-                  <div className="flex-1 h-12 px-3.5 rounded-xl bg-[#1A1525] border border-accent/55 flex items-center justify-center font-mono text-2xl font-extrabold tracking-[0.18em] text-white select-all">
-                    {syncCode}
-                  </div>
                   <button
                     type="button"
                     onClick={handleCopy}
-                    className="h-12 px-4 rounded-xl bg-accent hover:brightness-110 text-xs font-bold text-white whitespace-nowrap transition-all shrink-0"
+                    className="h-10 px-3.5 rounded-xl bg-accent hover:brightness-110 text-xs font-bold text-white whitespace-nowrap transition-all shrink-0"
                   >
                     {copied ? t.syncCopiedBtn : t.syncCopyBtn}
                   </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleSyncNow()}
+                    disabled={isBusySync}
+                    className="flex-1 h-10 px-3 rounded-xl bg-[#1A1525] border border-white/15 hover:border-accent/65 disabled:opacity-60 text-xs font-semibold text-white flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors"
+                  >
+                    <svg
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2.3"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      className={isBusySync ? 'animate-spin text-accent' : 'text-accent'}
+                      aria-hidden="true"
+                    >
+                      <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+                      <path d="M3 3v5h5" />
+                      <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+                      <path d="M16 16h5v5" />
+                    </svg>
+                    <span>{isBusySync ? t.syncingNowBtn : t.syncNowBtn}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onUnlinkCode}
+                    className="h-10 px-3 rounded-xl bg-[#1A1525] border border-white/10 hover:border-red-400/50 text-xs font-semibold text-white/60 hover:text-red-400 whitespace-nowrap transition-colors shrink-0"
+                  >
+                    {t.syncUnlinkBtn}
+                  </button>
                 </div>
 
-                <div className="flex items-center justify-between gap-2 text-xs">
-                  <span className="flex items-center gap-1.5 text-white/65">
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        syncStatus === 'syncing'
-                          ? 'bg-amber-400'
-                          : syncStatus === 'error'
-                            ? 'bg-red-400'
-                            : 'bg-emerald-400'
-                      }`}
-                    />
-                    <span>
-                      {syncStatus === 'syncing'
-                        ? t.syncStatusSyncing
+                {/* Live status */}
+                <div className="flex items-center gap-1.5 text-xs">
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isBusySync
+                        ? 'bg-amber-400'
                         : syncStatus === 'error'
-                          ? t.syncStatusError
-                          : t.syncStatusSynced}
-                    </span>
+                          ? 'bg-red-400'
+                          : 'bg-emerald-400'
+                    }`}
+                  />
+                  <span
+                    className={
+                      syncStatus === 'error'
+                        ? 'text-red-400 font-medium'
+                        : isBusySync
+                          ? 'text-amber-300 font-medium'
+                          : 'text-emerald-400 font-medium'
+                    }
+                  >
+                    {isBusySync
+                      ? t.syncStatusSyncing
+                      : syncStatus === 'error'
+                        ? t.syncStatusError
+                        : t.syncStatusUpToDate}
                   </span>
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={() => void onSyncNow()}
-                      disabled={syncStatus === 'syncing'}
-                      className="text-accent hover:underline font-semibold disabled:opacity-50"
-                    >
-                      {t.syncNowBtn}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onUnlinkCode}
-                      className="text-white/45 hover:text-red-400 transition-colors"
-                    >
-                      {t.syncUnlinkBtn}
-                    </button>
-                  </div>
                 </div>
 
                 <p className="text-[11px] text-white/50 leading-snug">{t.syncAutoHint}</p>
