@@ -10,6 +10,7 @@ import {
   MIN_ZOOM,
 } from '../config/mapConfig'
 import { CATEGORY_BY_ID, CUSTOM_CATEGORY } from '../data/categories'
+import { replaceMapUrl, type MapViewState } from '../utils/urlSync'
 import type { MarkerData } from '../types'
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
   selected: MarkerData | null
   routeStart: MarkerData | null
   routeEnd: MarkerData | null
+  initialView?: MapViewState | null
   /** Отключает zoom-LOD, когда пользователь ищет конкретное место или оставил пару категорий. */
   bypassLod: boolean
   onSelect: (m: MarkerData) => void
@@ -37,8 +39,8 @@ const OVERVIEW_CATS = new Set([
 
 /** Плотные второстепенные категории, появляющиеся при сильном приближении. */
 const DENSE_CATS = new Set([
-  'atm', 'atm_tow', 'safes', 'chargers', 'food', 'shops_rob',
-  'aerial', 'games', 'cards', 'doubloons', 'flamingos',
+  'atm', 'atm_tow', 'safes', 'chargers', 'food', 'street_food', 'shops_rob',
+  'rare_cars', 'weapons', 'aerial', 'games', 'cards', 'doubloons', 'flamingos',
   'meteorites', 'scoop', 'encounters',
 ])
 
@@ -128,6 +130,7 @@ const MapView = memo(function MapView({
   selected,
   routeStart,
   routeEnd,
+  initialView,
   bypassLod,
   onSelect,
   onMapClick,
@@ -287,7 +290,11 @@ const MapView = memo(function MapView({
     })
 
     createLeonidaTileLayer().addTo(map)
-    map.fitBounds(MAP_BOUNDS)
+    if (initialView) {
+      map.setView([initialView.y, initialView.x], initialView.zoom, { animate: false })
+    } else {
+      map.fitBounds(MAP_BOUNDS)
+    }
     detectAndApplyOceanColor()
 
     mapRef.current = map
@@ -296,7 +303,11 @@ const MapView = memo(function MapView({
     routeRef.current = L.layerGroup().addTo(map)
     overlayRef.current = L.layerGroup().addTo(map)
 
-    const onViewChanged = () => syncViewportRef.current()
+    const onViewChanged = () => {
+      syncViewportRef.current()
+      const c = map.getCenter()
+      replaceMapUrl(selectedRef.current?.id ?? null, { zoom: map.getZoom(), y: c.lat, x: c.lng })
+    }
     map.on('moveend', onViewChanged)
     map.on('zoomend', onViewChanged)
     map.on('click', (e: L.LeafletMouseEvent) => clickRef.current([e.latlng.lat, e.latlng.lng]))

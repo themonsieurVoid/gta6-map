@@ -23,8 +23,9 @@ export interface MarkerData {
   title: string
   originalTitle?: string
   district?: string
+  county?: string
   description: string
-  /** [y, x] в координатах CRS.Simple (пиксели map.jpg) */
+  /** [y, x] в нативных мировых метрах GTA VI (1:1 с тайлами gtadb.org) */
   coords: [number, number]
   video?: string
   image?: string

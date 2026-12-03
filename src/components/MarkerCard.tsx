@@ -3,15 +3,24 @@ import { CATEGORY_BY_ID, CUSTOM_CATEGORY, GROUP_BY_ID } from '../data/categories
 import MiniMapPreview from './MiniMapPreview'
 import type { MarkerData } from '../types'
 
+export interface NearbyItem {
+  marker: MarkerData
+  distance: number
+}
+
 interface Props {
   marker: MarkerData
   found: boolean
   categoryIndex: number
   categoryTotal: number
+  nearbyMarkers: NearbyItem[]
+  moreInCategory: NearbyItem[]
   isRouteStart: boolean
   isRouteEnd: boolean
   onPrevInCategory: () => void
   onNextInCategory: () => void
+  onSelectOther: (m: MarkerData) => void
+  onCopyCoords: (text: string) => void
   onToggleFound: () => void
   onShare: () => void
   onSetRouteStart: () => void
@@ -20,15 +29,25 @@ interface Props {
   onDelete?: () => void
 }
 
+function fmtDist(meters: number): string {
+  const m = Math.round(meters)
+  if (m >= 1000) return `${(m / 1000).toFixed(1)} км`
+  return `${m} м`
+}
+
 const MarkerCard = memo(function MarkerCard({
   marker,
   found,
   categoryIndex,
   categoryTotal,
+  nearbyMarkers,
+  moreInCategory,
   isRouteStart,
   isRouteEnd,
   onPrevInCategory,
   onNextInCategory,
+  onSelectOther,
+  onCopyCoords,
   onToggleFound,
   onShare,
   onSetRouteStart,
@@ -51,13 +70,26 @@ const MarkerCard = memo(function MarkerCard({
       marker.originalTitle.trim().toLowerCase() !== marker.title.trim().toLowerCase(),
   )
 
+  const locationLabel = (() => {
+    const d = marker.district?.trim()
+    const c = marker.county?.trim()
+    if (d && c && d.toLowerCase() !== c.toLowerCase()) return `${d}, ${c}`
+    return d || c || null
+  })()
+
+  const gameY = Math.round(marker.coords[0])
+  const gameX = Math.round(marker.coords[1])
+  const coordsText = `${gameY}, ${gameX}`
+
   const hasMedia = Boolean(marker.image || marker.video || marker.hasVideo)
   const [viewMode, setViewMode] = useState<'map' | 'media'>('map')
   const [imgError, setImgError] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
 
   useEffect(() => {
     setViewMode('map')
     setImgError(false)
+    setMoreOpen(false)
   }, [marker.id])
 
   const navDisabled = categoryTotal <= 1
@@ -74,7 +106,7 @@ const MarkerCard = memo(function MarkerCard({
           <div className="h-1 w-9 rounded-full bg-white/20" />
         </div>
 
-        <div className="overflow-y-auto no-scrollbar px-4 pt-2 md:pt-3.5 pb-3.5 space-y-2.5">
+        <div className="overflow-y-auto no-scrollbar px-4 pt-2 md:pt-3.5 pb-4 space-y-2.5">
           {/* 1. Шапка: иконка + ГРУППА · ПОДКАТЕГОРИЯ + закрыть */}
           <div className="flex items-center gap-2">
             <span
@@ -95,35 +127,46 @@ const MarkerCard = memo(function MarkerCard({
             </button>
           </div>
 
-          {/* 2. Заголовок и капсула района */}
+          {/* 2. Заголовок, привязка Район, Округ и плашка координат */}
           <div>
             <h3 className="text-lg font-bold leading-tight text-white">{marker.title}</h3>
             {showOriginalTitle && (
               <p className="text-xs text-white/45 mt-0.5">{marker.originalTitle}</p>
             )}
-            {marker.district && (
-              <div className="mt-1.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-card border border-white/10 text-[11px] font-medium text-white/85">
-                <svg
-                  width="11"
-                  height="11"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="#EB1E8A"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                >
-                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                  <circle cx="12" cy="10" r="3" />
-                </svg>
-                <span>{marker.district}</span>
-              </div>
-            )}
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {locationLabel && (
+                <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-card border border-white/10 text-[11px] font-medium text-white/85">
+                  <svg
+                    width="11"
+                    height="11"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#EB1E8A"
+                    strokeWidth="2.4"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
+                    <circle cx="12" cy="10" r="3" />
+                  </svg>
+                  <span>{locationLabel}</span>
+                </div>
+              )}
+
+              <button
+                onClick={() => onCopyCoords(coordsText)}
+                title="Скопировать игровые координаты"
+                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-card/80 hover:bg-card border border-white/10 hover:border-accent/60 text-[11px] font-mono text-white/75 hover:text-white transition-colors"
+              >
+                <span className="font-sans text-white/50">Координаты:</span>
+                <span className="tabular-nums">{coordsText}</span>
+              </button>
+            </div>
           </div>
 
           {/* 3. Превью локации (120px) */}
-          <div className="relative h-[120px] rounded-2xl overflow-hidden border border-white/10 bg-[#3090B0]">
+          <div className="relative h-[120px] rounded-2xl overflow-hidden border border-white/10 bg-[var(--ocean-color,#3090B0)]">
             {viewMode === 'map' || !hasMedia ? (
               <MiniMapPreview coords={marker.coords} color={catColor} icon={catIcon} />
             ) : marker.image && !imgError ? (
@@ -289,6 +332,83 @@ const MarkerCard = memo(function MarkerCard({
             >
               Удалить мою метку
             </button>
+          )}
+
+          {/* 7. Секция «Рядом» (6 ближайших маркеров) */}
+          {nearbyMarkers.length > 0 && (
+            <div className="pt-2 border-t border-white/10">
+              <div className="text-[11px] font-extrabold tracking-widest uppercase text-accent mb-2">Рядом</div>
+              <div className="space-y-1.5">
+                {nearbyMarkers.map(({ marker: nm, distance }) => {
+                  const ncat = nm.category === 'custom' ? CUSTOM_CATEGORY : CATEGORY_BY_ID[nm.category]
+                  return (
+                    <button
+                      key={nm.id}
+                      onClick={() => onSelectOther(nm)}
+                      className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-xl bg-card/75 hover:bg-card border border-white/5 hover:border-accent/50 text-left transition-colors"
+                    >
+                      <span
+                        className="w-7 h-7 rounded-full flex items-center justify-center text-xs shrink-0"
+                        style={{ background: ncat?.color ?? '#EB1E8A' }}
+                      >
+                        {ncat?.icon ?? '•'}
+                      </span>
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13px] font-semibold text-white truncate leading-tight">{nm.title}</div>
+                        <div className="text-[11px] text-white/55 truncate mt-0.5">
+                          {ncat?.name ?? 'Локация'}
+                          {nm.district ? ` · ${nm.district}` : ''}
+                        </div>
+                      </div>
+                      <span className="text-[11px] font-medium text-white/50 tabular-nums shrink-0">
+                        {fmtDist(distance)}
+                      </span>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* 8. Сворачиваемая секция «Ещё в категории «{Категория}»» */}
+          {moreInCategory.length > 0 && (
+            <div className="pt-1">
+              <button
+                onClick={() => setMoreOpen((v) => !v)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-card border border-white/10 hover:border-accent/50 text-left transition-colors"
+              >
+                <span className="text-xs font-semibold text-white/90 truncate">
+                  Ещё в категории «{catName}»
+                </span>
+                <span className="flex items-center gap-1.5 text-xs text-white/55 shrink-0">
+                  <span className="tabular-nums">{moreInCategory.length}</span>
+                  <span>{moreOpen ? '▾' : '▸'}</span>
+                </span>
+              </button>
+
+              {moreOpen && (
+                <div className="mt-1.5 max-h-56 overflow-y-auto no-scrollbar space-y-1 pr-0.5">
+                  {moreInCategory.map(({ marker: cm, distance }) => (
+                    <button
+                      key={cm.id}
+                      onClick={() => onSelectOther(cm)}
+                      className="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-card/65 hover:bg-card border border-white/5 hover:border-accent/50 text-left transition-colors"
+                    >
+                      <div className="flex-1 min-w-0">
+                        <div className="text-[13px] font-medium text-white truncate">{cm.title}</div>
+                        {cm.district && (
+                          <div className="text-[11px] text-white/50 truncate">
+                            {cm.district}
+                            {cm.county && cm.county !== cm.district ? `, ${cm.county}` : ''}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-white/45 tabular-nums shrink-0">{fmtDist(distance)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           )}
         </div>
       </div>

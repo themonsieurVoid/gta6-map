@@ -4,10 +4,11 @@ import MapView from './components/MapView'
 import MapControls from './components/MapControls'
 import TopBar, { type QuickKey } from './components/TopBar'
 import FilterPanel from './components/FilterPanel'
-import MarkerCard from './components/MarkerCard'
+import MarkerCard, { type NearbyItem } from './components/MarkerCard'
 import { METERS_PER_PX } from './config/mapConfig'
 import { CATEGORIES, CATEGORY_BY_ID } from './data/categories'
 import { MARKERS } from './data/markers'
+import { buildMapUrl, parseMapUrl, replaceMapUrl } from './utils/urlSync'
 import type { MarkerData } from './types'
 
 const ALL_IDS = [...CATEGORIES.map((c) => c.id), 'custom']
@@ -31,6 +32,7 @@ function formatDistance(a: [number, number], b: [number, number]): string {
 }
 
 export default function App() {
+  const initialUrl = useMemo(() => parseMapUrl(), [])
   const [map, setMap] = useState<L.Map | null>(null)
   const [query, setQuery] = useState('')
   const [enabled, setEnabled] = useState<Set<string>>(() => new Set(ALL_IDS))
@@ -70,7 +72,7 @@ export default function App() {
       if (hideFound && found.has(m.id)) return false
       if (q) {
         const catName = CATEGORY_BY_ID[m.category]?.name ?? 'мои метки'
-        const hay = `${m.title} ${m.originalTitle ?? ''} ${m.district ?? ''} ${m.description} ${catName}`
+        const hay = `${m.title} ${m.originalTitle ?? ''} ${m.district ?? ''} ${m.county ?? ''} ${m.description} ${catName}`
         if (!hay.toLowerCase().includes(q)) return false
       }
       if (quick.size) {
@@ -109,17 +111,29 @@ export default function App() {
     (m: MarkerData, minZoom?: number) => {
       setSelected(m)
       focusMarkerOnMap(m, minZoom)
+      const zoom = map ? (minZoom !== undefined ? Math.max(map.getZoom(), minZoom) : map.getZoom()) : 3.5
+      replaceMapUrl(m.id, { zoom, y: m.coords[0], x: m.coords[1] })
     },
-    [focusMarkerOnMap],
+    [focusMarkerOnMap, map],
   )
 
   const handleSelectFromMap = useCallback((m: MarkerData) => selectAndFocus(m), [selectAndFocus])
 
-  // Автооткрытие метки по ?marker={id} при загрузке страницы
+  /** Переход к соседней точке («Рядом» / «Ещё в категории») с автовключением её категории. */
+  const handleSelectOther = useCallback(
+    (m: MarkerData) => {
+      setEnabled((s) => (s.has(m.category) ? s : new Set(s).add(m.category)))
+      if (hideFound && found.has(m.id)) setHideFound(false)
+      selectAndFocus(m, 2.5)
+    },
+    [hideFound, found, selectAndFocus],
+  )
+
+  // Автооткрытие метки по ?m=<id> (или ?marker=<id>) и позиции #zoom/y/x при загрузке страницы
   useEffect(() => {
     if (!map || deepLinkHandled.current) return
     deepLinkHandled.current = true
-    const id = new URLSearchParams(window.location.search).get('marker')
+    const id = initialUrl.markerId
     if (!id) return
     const target = allMarkers.find((m) => m.id === id)
     if (!target) {
@@ -129,8 +143,19 @@ export default function App() {
     setEnabled((s) => (s.has(target.category) ? s : new Set(s).add(target.category)))
     setHideFound(false)
     setSelected(target)
-    setTimeout(() => focusMarkerOnMap(target, 3.5), 120)
-  }, [map, allMarkers, focusMarkerOnMap])
+    const targetZoom = initialUrl.view ? Math.max(initialUrl.view.zoom, 2) : 3.5
+    setTimeout(() => {
+      focusMarkerOnMap(target, targetZoom)
+      replaceMapUrl(target.id, { zoom: targetZoom, y: target.coords[0], x: target.coords[1] })
+    }, 100)
+  }, [map, allMarkers, initialUrl, focusMarkerOnMap])
+
+  // Синхронизируем URL при закрытии карточки (убираем ?m=, сохраняя #zoom/y/x)
+  const syncUrlOnDeselect = useCallback(() => {
+    if (!map) return
+    const c = map.getCenter()
+    replaceMapUrl(null, { zoom: map.getZoom(), y: c.lat, x: c.lng })
+  }, [map])
 
   // Навигация < / > по текущей категории
   const categoryPeers = useMemo(() => {
@@ -146,6 +171,41 @@ export default function App() {
     const i = categoryPeers.findIndex((m) => m.id === selected.id)
     return i >= 0 ? i : 0
   }, [selected, categoryPeers])
+
+  // 6 ближайших маркеров («Рядом»)
+  const nearbyMarkers = useMemo<NearbyItem[]>(() => {
+    if (!selected) return []
+    const [sy, sx] = selected.coords
+    const top: NearbyItem[] = []
+    for (const m of allMarkers) {
+      if (m.id === selected.id) continue
+      const dist = Math.hypot(m.coords[0] - sy, m.coords[1] - sx) * METERS_PER_PX
+      if (top.length < 6) {
+        top.push({ marker: m, distance: dist })
+        top.sort((a, b) => a.distance - b.distance)
+      } else if (dist < top[5].distance) {
+        top[5] = { marker: m, distance: dist }
+        top.sort((a, b) => a.distance - b.distance)
+      }
+    }
+    return top
+  }, [selected, allMarkers])
+
+  // Все остальные точки текущей категории («Ещё в категории»), отсортированные по близости
+  const moreInCategory = useMemo<NearbyItem[]>(() => {
+    if (!selected) return []
+    const [sy, sx] = selected.coords
+    const list: NearbyItem[] = []
+    for (const m of allMarkers) {
+      if (m.id === selected.id || m.category !== selected.category) continue
+      list.push({
+        marker: m,
+        distance: Math.hypot(m.coords[0] - sy, m.coords[1] - sx) * METERS_PER_PX,
+      })
+    }
+    list.sort((a, b) => a.distance - b.distance)
+    return list
+  }, [selected, allMarkers])
 
   const stepInCategory = useCallback(
     (delta: -1 | 1) => {
@@ -166,7 +226,10 @@ export default function App() {
 
   const openFilters = useCallback(() => setFiltersOpen(true), [])
   const closeFilters = useCallback(() => setFiltersOpen(false), [])
-  const closeSelected = useCallback(() => setSelected(null), [])
+  const closeSelected = useCallback(() => {
+    setSelected(null)
+    syncUrlOnDeselect()
+  }, [syncUrlOnDeselect])
 
   const toggleCategory = useCallback((id: string) => {
     setEnabled((s) => {
@@ -212,17 +275,33 @@ export default function App() {
     if (window.confirm('Удалить все свои метки?')) setCustom([])
   }, [])
 
-  const handleShare = useCallback((m: MarkerData) => {
-    const url = `${window.location.origin}${window.location.pathname}?marker=${encodeURIComponent(m.id)}`
+  const handleCopyCoords = useCallback((text: string) => {
     if (navigator.clipboard?.writeText) {
       navigator.clipboard
-        .writeText(url)
-        .then(() => setToast('Ссылка скопирована'))
-        .catch(() => setToast(url))
+        .writeText(text)
+        .then(() => setToast(`Координаты скопированы: ${text}`))
+        .catch(() => setToast(`Координаты: ${text}`))
     } else {
-      window.prompt('Скопируйте ссылку:', url)
+      setToast(`Координаты: ${text}`)
     }
   }, [])
+
+  const handleShare = useCallback(
+    (m: MarkerData) => {
+      const zoom = map ? Math.max(map.getZoom(), 3.5) : 3.5
+      const rel = buildMapUrl(m.id, { zoom, y: m.coords[0], x: m.coords[1] })
+      const url = `${window.location.origin}${rel}`
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(url)
+          .then(() => setToast('Ссылка скопирована'))
+          .catch(() => setToast(url))
+      } else {
+        window.prompt('Скопируйте ссылку:', url)
+      }
+    },
+    [map],
+  )
 
   const handleSetRouteStart = useCallback(
     (m: MarkerData) => {
@@ -294,16 +373,21 @@ export default function App() {
         return
       }
       setSelected(null)
+      syncUrlOnDeselect()
     },
-    [devMode, addMode],
+    [devMode, addMode, syncUrlOnDeselect],
   )
 
-  const deleteCustom = useCallback((id: string) => {
-    setCustom((c) => c.filter((m) => m.id !== id))
-    setRouteStart((prev) => (prev?.id === id ? null : prev))
-    setRouteEnd((prev) => (prev?.id === id ? null : prev))
-    setSelected(null)
-  }, [])
+  const deleteCustom = useCallback(
+    (id: string) => {
+      setCustom((c) => c.filter((m) => m.id !== id))
+      setRouteStart((prev) => (prev?.id === id ? null : prev))
+      setRouteEnd((prev) => (prev?.id === id ? null : prev))
+      setSelected(null)
+      syncUrlOnDeselect()
+    },
+    [syncUrlOnDeselect],
+  )
 
   const handleToggleSelectedFound = useCallback(() => {
     if (selected) toggleFound(selected.id)
@@ -337,6 +421,7 @@ export default function App() {
         selected={selected}
         routeStart={routeStart}
         routeEnd={routeEnd}
+        initialView={initialUrl.view}
         bypassLod={bypassLod}
         onSelect={handleSelectFromMap}
         onMapClick={handleMapClick}
@@ -395,6 +480,7 @@ export default function App() {
             setAddMode((v) => !v)
             setDevMode(false)
             setSelected(null)
+            syncUrlOnDeselect()
             if (!addMode) setToast('Нажмите на карту, чтобы поставить метку')
           }}
         >
@@ -406,6 +492,7 @@ export default function App() {
             setDevMode((v) => !v)
             setAddMode(false)
             setSelected(null)
+            syncUrlOnDeselect()
             if (!devMode) setToast('Режим разработчика: клик копирует координаты')
           }}
         >
@@ -430,10 +517,14 @@ export default function App() {
           found={found.has(selected.id)}
           categoryIndex={categoryIdx + 1}
           categoryTotal={categoryPeers.length}
+          nearbyMarkers={nearbyMarkers}
+          moreInCategory={moreInCategory}
           isRouteStart={routeStart?.id === selected.id}
           isRouteEnd={routeEnd?.id === selected.id}
           onPrevInCategory={handlePrevInCategory}
           onNextInCategory={handleNextInCategory}
+          onSelectOther={handleSelectOther}
+          onCopyCoords={handleCopyCoords}
           onToggleFound={handleToggleSelectedFound}
           onShare={handleShareSelected}
           onSetRouteStart={handleSelectedRouteStart}
