@@ -20,10 +20,14 @@ interface Props {
   selected: MarkerData | null
   routeStart: MarkerData | null
   routeEnd: MarkerData | null
+  playerPos: [number, number] | null
+  plannedRoute: MarkerData[]
+  activeStopIndex: number
   initialView?: MapViewState | null
   /** Отключает zoom-LOD, когда пользователь ищет конкретное место или оставил пару категорий. */
   bypassLod: boolean
   onSelect: (m: MarkerData) => void
+  onSelectRouteStop?: (index: number) => void
   onMapClick: (coords: [number, number]) => void
   onReady: (map: L.Map) => void
 }
@@ -68,6 +72,31 @@ function makeRouteBadgeIcon(label: 'A' | 'B') {
   })
 }
 
+function makeStepBadgeIcon(step: number, isActive: boolean, isDone: boolean) {
+  const cls = [
+    'step-badge',
+    isActive ? 'step-badge-active' : '',
+    isDone && !isActive ? 'step-badge-done' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+  return L.divIcon({
+    className: 'pin-wrap',
+    iconSize: [22, 22],
+    iconAnchor: [11, 32],
+    html: `<div class="${cls}">${isDone && !isActive ? '✓' : step}</div>`,
+  })
+}
+
+function makePlayerPinIcon() {
+  return L.divIcon({
+    className: 'pin-wrap',
+    iconSize: [22, 22],
+    iconAnchor: [11, 11],
+    html: '<div class="player-pin" title="Ваша позиция"></div>',
+  })
+}
+
 interface LayerEntry {
   marker: MarkerData
   layer: L.Marker
@@ -81,9 +110,13 @@ const MapView = memo(function MapView({
   selected,
   routeStart,
   routeEnd,
+  playerPos,
+  plannedRoute,
+  activeStopIndex,
   initialView,
   bypassLod,
   onSelect,
+  onSelectRouteStop,
   onMapClick,
   onReady,
 }: Props) {
@@ -99,18 +132,22 @@ const MapView = memo(function MapView({
   const selectedRef = useRef(selected)
   const routeStartRef = useRef(routeStart)
   const routeEndRef = useRef(routeEnd)
+  const plannedRouteRef = useRef(plannedRoute)
   const bypassLodRef = useRef(bypassLod)
   const clickRef = useRef(onMapClick)
   const selectRef = useRef(onSelect)
+  const selectStopRef = useRef(onSelectRouteStop)
 
   markersRef.current = markers
   foundRef.current = found
   selectedRef.current = selected
   routeStartRef.current = routeStart
   routeEndRef.current = routeEnd
+  plannedRouteRef.current = plannedRoute
   bypassLodRef.current = bypassLod
   clickRef.current = onMapClick
   selectRef.current = onSelect
+  selectStopRef.current = onSelectRouteStop
 
   /**
    * Императивный viewport culling + zoom LOD + адаптивный размер бейджей (14px -> 26px -> 32px).
@@ -134,17 +171,26 @@ const MapView = memo(function MapView({
     const curSelectedId = selectedRef.current?.id ?? null
     const routeStartId = routeStartRef.current?.id ?? null
     const routeEndId = routeEndRef.current?.id ?? null
+    const plannedIds = new Set(plannedRouteRef.current.map((m) => m.id))
     const bypass = bypassLodRef.current
     const entries = entriesRef.current
 
     const wanted = new Map<string, MarkerData>()
     for (const m of markersRef.current) {
-      const pinned = m.id === curSelectedId || m.id === routeStartId || m.id === routeEndId
+      const pinned =
+        m.id === curSelectedId ||
+        m.id === routeStartId ||
+        m.id === routeEndId ||
+        plannedIds.has(m.id)
       if (!pinned) {
         const [y, x] = m.coords
         if (y < minY || y > maxY || x < minX || x > maxX) continue
         if (!passesLod(m.category, zoom, bypass)) continue
       }
+      wanted.set(m.id, m)
+    }
+    // Гарантируем, что все точки активного маршрута всегда видны даже при скрытой категории
+    for (const m of plannedRouteRef.current) {
       wanted.set(m.id, m)
     }
 
@@ -246,15 +292,57 @@ const MapView = memo(function MapView({
   // Синхронизируем слои при смене фильтров, LOD, выбранной точки, найденных меток или маршрута
   useEffect(() => {
     syncViewportRef.current()
-  }, [markers, found, bypassLod, selected, routeStart, routeEnd])
+  }, [markers, found, bypassLod, selected, routeStart, routeEnd, plannedRoute])
 
-  // Отрисовка маршрута A → B
+  // Отрисовка маршрута A → B, многоточечного маршрута (1, 2, 3...) и пина позиции персонажа
   useEffect(() => {
     const routeLayer = routeRef.current
     const canvas = canvasRef.current
     if (!routeLayer) return
     routeLayer.clearLayers()
 
+    // 1. Многоточечный маршрут планировщика
+    if (plannedRoute.length > 0) {
+      const pts: [number, number][] = [
+        ...(playerPos ? [playerPos] : []),
+        ...plannedRoute.map((m) => m.coords),
+      ]
+      if (pts.length >= 2) {
+        L.polyline(pts, {
+          color: '#EB1E8A',
+          weight: 10,
+          opacity: 0.25,
+          renderer: canvas ?? undefined,
+          interactive: false,
+        }).addTo(routeLayer)
+
+        L.polyline(pts, {
+          color: '#EB1E8A',
+          weight: 4,
+          dashArray: '10 10',
+          lineCap: 'round',
+          opacity: 0.98,
+          renderer: canvas ?? undefined,
+          interactive: false,
+        }).addTo(routeLayer)
+      }
+
+      plannedRoute.forEach((m, idx) => {
+        const isActive = idx === activeStopIndex
+        const isDone = found.has(m.id)
+        const badge = L.marker(m.coords, {
+          icon: makeStepBadgeIcon(idx + 1, isActive, isDone),
+          zIndexOffset: isActive ? 760 : 720,
+        })
+        badge.on('click', (e) => {
+          L.DomEvent.stopPropagation(e)
+          selectStopRef.current?.(idx)
+        })
+        badge.addTo(routeLayer)
+      })
+    }
+
+    // 2. Прямой маршрут A → B из карточки места
     if (routeStart && routeEnd) {
       L.polyline([routeStart.coords, routeEnd.coords], {
         color: '#EB1E8A',
@@ -289,7 +377,16 @@ const MapView = memo(function MapView({
         zIndexOffset: 710,
       }).addTo(routeLayer)
     }
-  }, [routeStart, routeEnd])
+
+    // 3. Пин позиции персонажа («Я здесь»)
+    if (playerPos) {
+      L.marker(playerPos, {
+        icon: makePlayerPinIcon(),
+        interactive: false,
+        zIndexOffset: 780,
+      }).addTo(routeLayer)
+    }
+  }, [routeStart, routeEnd, playerPos, plannedRoute, activeStopIndex, found])
 
   return <div ref={elRef} className="fixed inset-0 w-[100vw] h-[100dvh] bg-[var(--ocean-color,#3090B0)]" />
 })

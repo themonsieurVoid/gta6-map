@@ -136,6 +136,59 @@ html, body, #root {
 .route-badge-a { background: #1a1525; border-color: #eb1e8a; color: #eb1e8a; }
 .route-badge-b { background: #eb1e8a; border-color: #fff; color: #fff; }
 
+/* Нумерованные бейджи шагов планировщика маршрута (1, 2, 3...) */
+.step-badge {
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+  background: #1a1525;
+  color: #fff;
+  border: 2px solid #eb1e8a;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.75);
+  cursor: pointer;
+  transition: transform 0.14s ease;
+}
+.step-badge:hover { transform: scale(1.14); }
+.step-badge-active {
+  background: #eb1e8a;
+  border-color: #fff;
+  color: #fff;
+  transform: scale(1.16);
+  box-shadow: 0 0 14px #eb1e8a, 0 2px 8px rgba(0, 0, 0, 0.8);
+}
+.step-badge-done {
+  background: #16202a;
+  border-color: #4ade80;
+  color: #4ade80;
+  opacity: 0.72;
+}
+
+/* Пин текущей позиции персонажа («Я здесь») */
+.player-pin {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #eb1e8a;
+  border: 3px solid #fff;
+  box-shadow: 0 0 16px #eb1e8a, 0 2px 8px rgba(0, 0, 0, 0.75);
+}
+.player-pin::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
+  border-radius: 50%;
+  border: 2px solid #fff;
+  animation: pulse-ring 1.8s ease-out infinite;
+  pointer-events: none;
+}
+
 .crosshair, .crosshair .leaflet-interactive { cursor: crosshair !important; }
 
 .no-scrollbar::-webkit-scrollbar { display: none; }

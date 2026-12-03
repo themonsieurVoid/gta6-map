@@ -5,17 +5,26 @@ import MapControls from './components/MapControls'
 import TopBar, { type QuickKey } from './components/TopBar'
 import FilterPanel from './components/FilterPanel'
 import ChapterModal from './components/ChapterModal'
+import RouteModal from './components/RouteModal'
 import MarkerCard, { type NearbyItem } from './components/MarkerCard'
 import { METERS_PER_PX } from './config/mapConfig'
 import { CATEGORIES, CATEGORY_BY_ID } from './data/categories'
 import { CHAPTER_BY_ID, CHAPTER_STORAGE_KEY, type ChapterId } from './data/chapters'
 import { MARKERS } from './data/markers'
+import {
+  buildNearbyLootRoute,
+  buildViewportRoute,
+  formatMeters,
+  nearestNeighborOrder,
+  routeLengthMeters,
+} from './utils/routePlanner'
 import { buildMapUrl, parseMapUrl, replaceMapUrl } from './utils/urlSync'
 import type { MarkerData } from './types'
 
 const ALL_IDS = [...CATEGORIES.map((c) => c.id), 'custom']
 const FOUND_KEY = 'gta6map.found'
 const CUSTOM_KEY = 'gta6map.custom'
+const PLAYER_POS_KEY = 'gta6map.playerPos'
 
 function load<T>(key: string, fallback: T): T {
   try {
@@ -51,6 +60,16 @@ export default function App() {
   const [selected, setSelected] = useState<MarkerData | null>(null)
   const [routeStart, setRouteStart] = useState<MarkerData | null>(null)
   const [routeEnd, setRouteEnd] = useState<MarkerData | null>(null)
+  const [playerPos, setPlayerPos] = useState<[number, number] | null>(() => {
+    const saved = load<[number, number] | null>(PLAYER_POS_KEY, null)
+    return Array.isArray(saved) && saved.length === 2 && Number.isFinite(saved[0]) && Number.isFinite(saved[1])
+      ? saved
+      : null
+  })
+  const [pickPlayerMode, setPickPlayerMode] = useState(false)
+  const [routeModalOpen, setRouteModalOpen] = useState(false)
+  const [plannedRoute, setPlannedRoute] = useState<MarkerData[]>([])
+  const [activeStopIndex, setActiveStopIndex] = useState(0)
   const [addMode, setAddMode] = useState(false)
   const [devMode, setDevMode] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
@@ -62,6 +81,10 @@ export default function App() {
     if (chapterId) localStorage.setItem(CHAPTER_STORAGE_KEY, JSON.stringify(chapterId))
     else localStorage.removeItem(CHAPTER_STORAGE_KEY)
   }, [chapterId])
+  useEffect(() => {
+    if (playerPos) localStorage.setItem(PLAYER_POS_KEY, JSON.stringify(playerPos))
+    else localStorage.removeItem(PLAYER_POS_KEY)
+  }, [playerPos])
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(null), 2600)
@@ -128,7 +151,14 @@ export default function App() {
     [focusMarkerOnMap, map],
   )
 
-  const handleSelectFromMap = useCallback((m: MarkerData) => selectAndFocus(m), [selectAndFocus])
+  const handleSelectFromMap = useCallback(
+    (m: MarkerData) => {
+      const idx = plannedRoute.findIndex((s) => s.id === m.id)
+      if (idx >= 0) setActiveStopIndex(idx)
+      selectAndFocus(m)
+    },
+    [plannedRoute, selectAndFocus],
+  )
 
   /** Переход к соседней точке («Рядом» / «Ещё в категории») с автовключением её категории. */
   const handleSelectOther = useCallback(
@@ -282,13 +312,145 @@ export default function App() {
     })
   }, [])
 
-  const toggleFound = useCallback((id: string) => {
-    setFound((s) => {
-      const n = new Set(s)
-      n.has(id) ? n.delete(id) : n.add(id)
-      return n
-    })
+  const openRouteModal = useCallback(() => setRouteModalOpen(true), [])
+  const closeRouteModal = useCallback(() => setRouteModalOpen(false), [])
+
+  const activatePlannedRoute = useCallback(
+    (stops: MarkerData[], startCoords: [number, number] | null) => {
+      if (stops.length === 0) {
+        setToast('Нет ненайденных точек для построения маршрута')
+        return
+      }
+      setRouteStart(null)
+      setRouteEnd(null)
+      setPlannedRoute(stops)
+      setActiveStopIndex(0)
+      const first = stops[0]
+      setSelected(first)
+      const total = formatMeters(routeLengthMeters(startCoords, stops))
+      setToast(`Маршрут: ${stops.length} точек · ${total}`)
+
+      if (map) {
+        const pts: [number, number][] = [
+          ...(startCoords ? [startCoords] : []),
+          ...stops.map((s) => s.coords),
+        ]
+        if (pts.length >= 2) {
+          map.fitBounds(L.latLngBounds(pts).pad(0.22), { animate: true, maxZoom: 3.5 })
+        } else {
+          focusMarkerOnMap(first, 2.5)
+        }
+        replaceMapUrl(first.id, { zoom: Math.max(map.getZoom(), 2), y: first.coords[0], x: first.coords[1] })
+      }
+    },
+    [map, focusMarkerOnMap],
+  )
+
+  const handlePickPlayerPos = useCallback(() => {
+    setRouteModalOpen(false)
+    setPickPlayerMode(true)
+    setAddMode(false)
+    setDevMode(false)
+    setSelected(null)
+    syncUrlOnDeselect()
+    setToast('Нажмите на карту, где находится персонаж')
+  }, [syncUrlOnDeselect])
+
+  const handleClearPlayerPos = useCallback(() => {
+    setPlayerPos(null)
+    setPickPlayerMode(false)
+    setToast('Пин позиции персонажа убран')
   }, [])
+
+  const handleBuildNearbyLoot = useCallback(() => {
+    setRouteModalOpen(false)
+    const origin: [number, number] =
+      playerPos ?? (map ? [map.getCenter().lat, map.getCenter().lng] : [0, -1000])
+    const stops = buildNearbyLootRoute(origin, allMarkers, found, 12)
+    activatePlannedRoute(stops, playerPos ?? origin)
+  }, [playerPos, map, allMarkers, found, activatePlannedRoute])
+
+  const handleBuildViewportRoute = useCallback(() => {
+    setRouteModalOpen(false)
+    if (!map) return
+    const bounds = map.getBounds()
+    const center: [number, number] = [map.getCenter().lat, map.getCenter().lng]
+    const origin: [number, number] = playerPos && bounds.contains(playerPos) ? playerPos : center
+    const stops = buildViewportRoute(origin, visible, bounds, found, 30)
+    activatePlannedRoute(stops, playerPos && bounds.contains(playerPos) ? playerPos : null)
+  }, [map, playerPos, visible, found, activatePlannedRoute])
+
+  const handleSelectRouteStop = useCallback(
+    (index: number) => {
+      const target = plannedRoute[index]
+      if (!target) return
+      setActiveStopIndex(index)
+      selectAndFocus(target, 2.5)
+    },
+    [plannedRoute, selectAndFocus],
+  )
+
+  const handleNextRouteStop = useCallback(() => {
+    if (plannedRoute.length === 0) return
+    const len = plannedRoute.length
+    let nextIdx = -1
+    for (let step = 1; step <= len; step++) {
+      const idx = (activeStopIndex + step) % len
+      if (!found.has(plannedRoute[idx].id)) {
+        nextIdx = idx
+        break
+      }
+    }
+    if (nextIdx === -1) {
+      nextIdx = (activeStopIndex + 1) % len
+    }
+    setActiveStopIndex(nextIdx)
+    selectAndFocus(plannedRoute[nextIdx], 2.5)
+  }, [plannedRoute, activeStopIndex, found, selectAndFocus])
+
+  const clearPlannedRoute = useCallback(() => {
+    setPlannedRoute([])
+    setActiveStopIndex(0)
+  }, [])
+
+  const toggleFound = useCallback(
+    (id: string) => {
+      const willBeFound = !found.has(id)
+      setFound((s) => {
+        const n = new Set(s)
+        n.has(id) ? n.delete(id) : n.add(id)
+        return n
+      })
+
+      // Автопереход к следующей точке активного маршрута, когда текущая отмечена как «Нашёл»
+      if (willBeFound && plannedRoute.length > 0 && plannedRoute[activeStopIndex]?.id === id) {
+        const len = plannedRoute.length
+        let nextIdx = -1
+        for (let step = 1; step < len; step++) {
+          const idx = (activeStopIndex + step) % len
+          const cand = plannedRoute[idx]
+          if (cand.id !== id && !found.has(cand.id)) {
+            nextIdx = idx
+            break
+          }
+        }
+        if (nextIdx !== -1) {
+          const nextStop = plannedRoute[nextIdx]
+          setTimeout(() => {
+            setActiveStopIndex(nextIdx)
+            selectAndFocus(nextStop, 2.5)
+          }, 220)
+        } else {
+          setTimeout(() => {
+            setPlannedRoute([])
+            setActiveStopIndex(0)
+            setToast('Маршрут пройден! Все точки найдены ✓')
+          }, 260)
+        }
+      }
+    },
+    [found, plannedRoute, activeStopIndex, selectAndFocus],
+  )
 
   const showAll = useCallback(() => {
     setEnabled(new Set(ALL_IDS))
@@ -332,6 +494,7 @@ export default function App() {
 
   const handleSetRouteStart = useCallback(
     (m: MarkerData) => {
+      setPlannedRoute([])
       setRouteStart(m)
       if (routeEnd && routeEnd.id === m.id) {
         setRouteEnd(null)
@@ -350,6 +513,7 @@ export default function App() {
 
   const handleSetRouteEnd = useCallback(
     (m: MarkerData) => {
+      setPlannedRoute([])
       setRouteEnd(m)
       if (routeStart && routeStart.id === m.id) {
         setRouteStart(null)
@@ -374,6 +538,20 @@ export default function App() {
   const handleMapClick = useCallback(
     (coords: [number, number]) => {
       const [y, x] = [Math.round(coords[0]), Math.round(coords[1])]
+      if (pickPlayerMode) {
+        const pos: [number, number] = [y, x]
+        setPlayerPos(pos)
+        setPickPlayerMode(false)
+        if (plannedRoute.length > 0) {
+          const remaining = plannedRoute.filter((m) => !found.has(m.id))
+          const reordered = nearestNeighborOrder(pos, remaining.length > 0 ? remaining : plannedRoute)
+          activatePlannedRoute(reordered, pos)
+        } else {
+          const stops = buildNearbyLootRoute(pos, allMarkers, found, 12)
+          activatePlannedRoute(stops, pos)
+        }
+        return
+      }
       if (devMode) {
         const text = `{ id: 'new', category: 'video', title: 'Название', description: '', coords: [${y}, ${x}] },`
         navigator.clipboard
@@ -402,7 +580,7 @@ export default function App() {
       setSelected(null)
       syncUrlOnDeselect()
     },
-    [devMode, addMode, syncUrlOnDeselect],
+    [pickPlayerMode, plannedRoute, found, allMarkers, activatePlannedRoute, devMode, addMode, syncUrlOnDeselect],
   )
 
   const deleteCustom = useCallback(
@@ -434,6 +612,7 @@ export default function App() {
   )
 
   const routeDistance = routeStart && routeEnd ? formatDistance(routeStart.coords, routeEnd.coords) : null
+  const hasTopRouteBanner = Boolean(plannedRoute.length > 0 || (routeStart && routeEnd && routeDistance))
 
   const modeBtn = (on: boolean) =>
     `h-11 px-3.5 rounded-xl text-sm font-medium border shadow-lg flex items-center gap-2 transition-colors ${
@@ -441,16 +620,24 @@ export default function App() {
     }`
 
   return (
-    <div className={`relative w-[100vw] h-[100dvh] bg-[var(--ocean-color,#3090B0)] overflow-hidden ${addMode || devMode ? 'crosshair' : ''}`}>
+    <div
+      className={`relative w-[100vw] h-[100dvh] bg-[var(--ocean-color,#3090B0)] overflow-hidden ${
+        addMode || devMode || pickPlayerMode ? 'crosshair' : ''
+      }`}
+    >
       <MapView
         markers={visible}
         found={found}
         selected={selected}
         routeStart={routeStart}
         routeEnd={routeEnd}
+        playerPos={playerPos}
+        plannedRoute={plannedRoute}
+        activeStopIndex={activeStopIndex}
         initialView={initialUrl.view}
         bypassLod={bypassLod}
         onSelect={handleSelectFromMap}
+        onSelectRouteStop={handleSelectRouteStop}
         onMapClick={handleMapClick}
         onReady={setMap}
       />
@@ -468,8 +655,39 @@ export default function App() {
         onToggleQuick={toggleQuick}
       />
 
+      {/* Плавающая плашка прогресса планировщика маршрута */}
+      {plannedRoute.length > 0 && (
+        <div className="fixed z-[800] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/65 shadow-2xl shadow-black/70">
+          <button
+            onClick={() => handleSelectRouteStop(activeStopIndex)}
+            className="flex items-center gap-1.5 text-left min-w-0"
+            title="Перейти к текущей точке маршрута"
+          >
+            <span className="inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-accent text-[11px] font-black text-white shrink-0 tabular-nums">
+              {activeStopIndex + 1}
+            </span>
+            <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap tabular-nums">
+              Точка {activeStopIndex + 1} из {plannedRoute.length}
+            </span>
+          </button>
+          <span className="w-px h-5 bg-white/15 shrink-0" />
+          <button
+            onClick={handleNextRouteStop}
+            className="px-2.5 h-8 rounded-xl bg-accent hover:brightness-110 text-xs font-semibold text-white whitespace-nowrap transition-all"
+          >
+            Следующая
+          </button>
+          <button
+            onClick={clearPlannedRoute}
+            className="px-2.5 h-8 rounded-xl bg-card hover:bg-white/10 border border-white/10 text-xs font-semibold text-white/85 hover:text-white whitespace-nowrap transition-colors"
+          >
+            Завершить маршрут
+          </button>
+        </div>
+      )}
+
       {/* Плавающая панель активного маршрута A → B */}
-      {routeStart && routeEnd && routeDistance && (
+      {plannedRoute.length === 0 && routeStart && routeEnd && routeDistance && (
         <div className="fixed z-[800] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/60 shadow-2xl shadow-black/70">
           <button
             onClick={() =>
@@ -503,11 +721,63 @@ export default function App() {
           selected ? 'hidden md:flex md:left-[424px]' : 'flex left-3'
         }`}
       >
+        {/* Позиция игрока + кнопка планировщика «Маршрут» */}
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => {
+              if (pickPlayerMode) {
+                setPickPlayerMode(false)
+              } else {
+                handlePickPlayerPos()
+              }
+            }}
+            aria-label="Указать позицию персонажа"
+            title="Я здесь: указать позицию персонажа на карте"
+            className={`w-11 h-11 rounded-2xl border shadow-lg flex items-center justify-center transition-colors ${
+              pickPlayerMode
+                ? 'bg-accent border-accent text-white'
+                : playerPos
+                  ? 'bg-[#1A1525]/95 border-accent text-accent hover:bg-accent/20'
+                  : 'bg-[#1A1525]/95 border-white/10 text-white/90 hover:border-accent/60'
+            }`}
+          >
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="3" />
+              <circle cx="12" cy="12" r="7" />
+              <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+            </svg>
+          </button>
+
+          <button
+            onClick={openRouteModal}
+            aria-label="Планировщик маршрута"
+            title="Маршрут"
+            className={`relative h-11 px-3.5 rounded-2xl border shadow-lg flex items-center gap-2 text-sm font-semibold transition-colors ${
+              plannedRoute.length > 0
+                ? 'bg-accent border-accent text-white'
+                : 'bg-[#1A1525]/95 border-white/10 text-white/95 hover:border-accent/60'
+            }`}
+          >
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="6" cy="19" r="3" />
+              <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" />
+              <circle cx="18" cy="5" r="3" />
+            </svg>
+            <span>Маршрут</span>
+            {plannedRoute.length > 0 && (
+              <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#1A1525] text-[11px] font-extrabold text-accent tabular-nums">
+                {plannedRoute.length}
+              </span>
+            )}
+          </button>
+        </div>
+
         <button
           className={modeBtn(addMode)}
           onClick={() => {
             setAddMode((v) => !v)
             setDevMode(false)
+            setPickPlayerMode(false)
             setSelected(null)
             syncUrlOnDeselect()
             if (!addMode) setToast('Нажмите на карту, чтобы поставить метку')
@@ -520,6 +790,7 @@ export default function App() {
           onClick={() => {
             setDevMode((v) => !v)
             setAddMode(false)
+            setPickPlayerMode(false)
             setSelected(null)
             syncUrlOnDeselect()
             if (!devMode) setToast('Режим разработчика: клик копирует координаты')
@@ -563,6 +834,18 @@ export default function App() {
         />
       )}
 
+      <RouteModal
+        open={routeModalOpen}
+        playerPos={playerPos}
+        activeRouteCount={plannedRoute.length}
+        onPickPlayerPos={handlePickPlayerPos}
+        onClearPlayerPos={handleClearPlayerPos}
+        onBuildNearbyLoot={handleBuildNearbyLoot}
+        onBuildViewportRoute={handleBuildViewportRoute}
+        onClearRoute={clearPlannedRoute}
+        onClose={closeRouteModal}
+      />
+
       <ChapterModal
         open={chapterOpen}
         chapterId={chapterId}
@@ -590,7 +873,7 @@ export default function App() {
       {toast && (
         <div
           className={`fixed z-[1100] left-1/2 -translate-x-1/2 px-4 py-2 rounded-full bg-[#1A1525]/95 border border-accent/60 text-sm shadow-xl whitespace-nowrap max-w-[calc(100vw-2rem)] truncate ${
-            routeDistance ? 'top-[10.75rem]' : 'top-28'
+            hasTopRouteBanner ? 'top-[10.75rem]' : 'top-28'
           }`}
         >
           {toast}
