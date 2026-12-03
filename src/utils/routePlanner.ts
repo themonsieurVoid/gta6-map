@@ -1,6 +1,6 @@
 import type L from 'leaflet'
 import { METERS_PER_PX } from '../config/mapConfig'
-import type { MarkerData } from '../types'
+import type { Lang, MarkerData } from '../types'
 
 /** Категории для режима «Объехать ближайшие: деньги, коллекции, тачки» */
 export const LOOT_ROUTE_CATS = new Set([
@@ -140,7 +140,10 @@ export function routeLengthMeters(
   return Math.round(total)
 }
 
-export function formatMeters(meters: number): string {
-  if (meters >= 1000) return `${(meters / 1000).toFixed(2)} км`
-  return `${Math.round(meters)} м`
+export function formatMeters(meters: number, lang: Lang = 'en'): string {
+  if (meters >= 1000) {
+    const km = (meters / 1000).toFixed(2)
+    return lang === 'en' ? `${km} km` : `${km} км`
+  }
+  return lang === 'en' ? `${Math.round(meters)} m` : `${Math.round(meters)} м`
 }

@@ -6,12 +6,14 @@ import TopBar, { type QuickKey } from './components/TopBar'
 import FilterPanel from './components/FilterPanel'
 import ChapterModal from './components/ChapterModal'
 import CustomMarkerModal, { type CustomMarkerDraft } from './components/CustomMarkerModal'
+import InstallAppModal from './components/InstallAppModal'
 import RouteModal from './components/RouteModal'
 import MarkerCard, { type NearbyItem } from './components/MarkerCard'
 import { METERS_PER_PX } from './config/mapConfig'
 import { CATEGORIES, CATEGORY_BY_ID } from './data/categories'
 import { CHAPTER_BY_ID, CHAPTER_STORAGE_KEY, type ChapterId } from './data/chapters'
 import { MARKERS } from './data/markers'
+import { formatDistance, getMarkerTitle, useLang } from './i18n'
 import {
   buildNearbyLootRoute,
   buildViewportRoute,
@@ -27,6 +29,11 @@ const FOUND_KEY = 'gta6map.found'
 const CUSTOM_KEY = 'gta6map.custom'
 const PLAYER_POS_KEY = 'gta6map.playerPos'
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>
+}
+
 function load<T>(key: string, fallback: T): T {
   try {
     const raw = localStorage.getItem(key)
@@ -36,14 +43,48 @@ function load<T>(key: string, fallback: T): T {
   }
 }
 
-function formatDistance(a: [number, number], b: [number, number]): string {
-  const px = Math.hypot(a[0] - b[0], a[1] - b[1])
-  const meters = Math.round(px * METERS_PER_PX)
-  if (meters >= 1000) return `${(meters / 1000).toFixed(2)} км`
-  return `${meters} м`
+/** Normalizes legacy custom markers from localStorage ({ title, description } -> bilingual fields). */
+function loadCustomMarkers(): MarkerData[] {
+  const rawList = load<Array<Record<string, unknown>>>(CUSTOM_KEY, [])
+  if (!Array.isArray(rawList)) return []
+  return rawList
+    .filter((item) => item && Array.isArray(item.coords) && item.coords.length === 2)
+    .map((item) => {
+      const legacyTitle = typeof item.title === 'string' ? item.title : ''
+      const legacyDesc = typeof item.description === 'string' ? item.description : ''
+      const titleEn = typeof item.title_en === 'string' ? item.title_en : legacyTitle || 'My Marker'
+      const titleRu = typeof item.title_ru === 'string' ? item.title_ru : legacyTitle || 'Моя метка'
+      const descEn = typeof item.description_en === 'string' ? item.description_en : legacyDesc
+      const descRu = typeof item.description_ru === 'string' ? item.description_ru : legacyDesc
+      return {
+        id: String(item.id ?? `c${Date.now()}`),
+        category: 'custom',
+        title_en: titleEn,
+        title_ru: titleRu,
+        district: typeof item.district === 'string' ? item.district : 'Leonida',
+        description_en: descEn,
+        description_ru: descRu,
+        coords: [Number(item.coords && (item.coords as unknown[])[0]), Number(item.coords && (item.coords as unknown[])[1])],
+        ...(typeof item.image === 'string' && item.image ? { image: item.image } : {}),
+        custom: true,
+      }
+    })
+}
+
+function detectStandalone(): boolean {
+  if (typeof window === 'undefined') return false
+  const nav = window.navigator as Navigator & { standalone?: boolean }
+  return Boolean(nav.standalone) || window.matchMedia?.('(display-mode: standalone)').matches === true
+}
+
+function detectIos(): boolean {
+  if (typeof navigator === 'undefined') return false
+  return /iphone|ipad|ipod/i.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
 }
 
 export default function App() {
+  const { lang, t } = useLang()
   const initialUrl = useMemo(() => parseMapUrl(), [])
   const [map, setMap] = useState<L.Map | null>(null)
   const [query, setQuery] = useState('')
@@ -51,7 +92,7 @@ export default function App() {
   const [quick, setQuick] = useState<Set<QuickKey>>(() => new Set())
   const [hideFound, setHideFound] = useState(false)
   const [found, setFound] = useState<Set<string>>(() => new Set(load<string[]>(FOUND_KEY, [])))
-  const [custom, setCustom] = useState<MarkerData[]>(() => load<MarkerData[]>(CUSTOM_KEY, []))
+  const [custom, setCustom] = useState<MarkerData[]>(loadCustomMarkers)
   const [chapterId, setChapterId] = useState<ChapterId | null>(() => {
     const saved = load<string | null>(CHAPTER_STORAGE_KEY, null)
     return saved && saved in CHAPTER_BY_ID ? (saved as ChapterId) : null
@@ -75,6 +116,10 @@ export default function App() {
   const [pendingCustomCoords, setPendingCustomCoords] = useState<[number, number] | null>(null)
   const [devMode, setDevMode] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
+  const [isStandalone, setIsStandalone] = useState(detectStandalone)
+  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
+  const [installModalOpen, setInstallModalOpen] = useState(false)
+  const isIos = useMemo(detectIos, [])
   const deepLinkHandled = useRef(false)
 
   useEffect(() => localStorage.setItem(FOUND_KEY, JSON.stringify([...found])), [found])
@@ -89,9 +134,58 @@ export default function App() {
   }, [playerPos])
   useEffect(() => {
     if (!toast) return
-    const t = setTimeout(() => setToast(null), 2600)
-    return () => clearTimeout(t)
+    const timer = setTimeout(() => setToast(null), 2600)
+    return () => clearTimeout(timer)
   }, [toast])
+
+  // Sync browser tab title with active language & selected marker
+  useEffect(() => {
+    if (selected) {
+      const mTitle = getMarkerTitle(selected, lang)
+      document.title = selected.district ? `${mTitle} (${selected.district}) — ${t.siteTitle}` : `${mTitle} — ${t.siteTitle}`
+    } else {
+      document.title = t.siteTitle
+    }
+  }, [selected, lang, t.siteTitle])
+
+  // Listen for PWA install prompt (Chrome / Edge / Android)
+  useEffect(() => {
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault()
+      setInstallPrompt(e as BeforeInstallPromptEvent)
+    }
+    const onAppInstalled = () => {
+      setInstallPrompt(null)
+      setIsStandalone(true)
+      setInstallModalOpen(false)
+      setToast(t.toastAppInstalled)
+    }
+    window.addEventListener('beforeinstallprompt', onBeforeInstall)
+    window.addEventListener('appinstalled', onAppInstalled)
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall)
+      window.removeEventListener('appinstalled', onAppInstalled)
+    }
+  }, [t.toastAppInstalled])
+
+  const handleInstallApp = useCallback(async () => {
+    setFiltersOpen(false)
+    if (installPrompt) {
+      try {
+        await installPrompt.prompt()
+        const choice = await installPrompt.userChoice
+        if (choice.outcome === 'accepted') {
+          setInstallPrompt(null)
+        }
+      } catch {
+        setInstallModalOpen(true)
+      }
+      return
+    }
+    setInstallModalOpen(true)
+  }, [installPrompt])
+
+  const closeInstallModal = useCallback(() => setInstallModalOpen(false), [])
 
   const allMarkers = useMemo(() => [...MARKERS, ...custom], [custom])
 
@@ -107,8 +201,9 @@ export default function App() {
       if (!enabled.has(m.category)) return false
       if (hideFound && found.has(m.id)) return false
       if (q) {
-        const catName = CATEGORY_BY_ID[m.category]?.name ?? 'мои метки'
-        const hay = `${m.title} ${m.originalTitle ?? ''} ${m.district ?? ''} ${m.county ?? ''} ${m.description} ${catName}`
+        const cat = CATEGORY_BY_ID[m.category]
+        const catNames = cat ? `${cat.name_en} ${cat.name_ru}` : 'my markers мои метки'
+        const hay = `${m.title_en} ${m.title_ru} ${m.district ?? ''} ${m.county ?? ''} ${m.description_en} ${m.description_ru} ${catNames}`
         if (!hay.toLowerCase().includes(q)) return false
       }
       if (quick.size) {
@@ -123,7 +218,7 @@ export default function App() {
     })
   }, [allMarkers, enabled, hideFound, found, query, quick])
 
-  /** Плавно центрирует карту на точке со смещением вверх на мобильных (чтобы шторка не закрыла пин). */
+  /** Smoothly centers the map on a marker with bottom-sheet / desktop-card offset. */
   const focusMarkerOnMap = useCallback(
     (m: MarkerData, minZoom?: number) => {
       if (!map) return
@@ -159,7 +254,7 @@ export default function App() {
     [plannedRoute, selectAndFocus],
   )
 
-  /** Переход к соседней точке («Рядом» / «Ещё в категории» / «На карте» из глав): раскрывает маркер из кластера. */
+  /** Jump to another marker (Nearby / More in Category / Chapter Tracker) and uncluster it. */
   const handleSelectOther = useCallback(
     (m: MarkerData) => {
       setEnabled((s) => (s.has(m.category) ? s : new Set(s).add(m.category)))
@@ -169,7 +264,7 @@ export default function App() {
     [hideFound, found, selectAndFocus],
   )
 
-  // Автооткрытие метки по ?m=<id> (или ?marker=<id>) и позиции #zoom/y/x при загрузке страницы
+  // Deep-link open via ?m=<id> (or ?marker=<id>) and #zoom/y/x on page load
   useEffect(() => {
     if (!map || deepLinkHandled.current) return
     deepLinkHandled.current = true
@@ -177,7 +272,7 @@ export default function App() {
     if (!id) return
     const target = allMarkers.find((m) => m.id === id)
     if (!target) {
-      setToast('Метка по ссылке не найдена')
+      setToast(t.toastMarkerNotFound)
       return
     }
     setEnabled((s) => (s.has(target.category) ? s : new Set(s).add(target.category)))
@@ -188,16 +283,16 @@ export default function App() {
       focusMarkerOnMap(target, targetZoom)
       replaceMapUrl(target.id, { zoom: targetZoom, y: target.coords[0], x: target.coords[1] })
     }, 140)
-  }, [map, allMarkers, initialUrl, focusMarkerOnMap])
+  }, [map, allMarkers, initialUrl, focusMarkerOnMap, t.toastMarkerNotFound])
 
-  // Синхронизируем URL при закрытии карточки (убираем ?m=, сохраняя #zoom/y/x)
+  // Sync URL when closing card (drop ?m=, preserve #zoom/y/x)
   const syncUrlOnDeselect = useCallback(() => {
     if (!map) return
     const c = map.getCenter()
     replaceMapUrl(null, { zoom: map.getZoom(), y: c.lat, x: c.lng })
   }, [map])
 
-  // Навигация < / > по текущей категории
+  // Category < / > navigation
   const categoryPeers = useMemo(() => {
     if (!selected) return []
     const inVis = visible.filter((m) => m.category === selected.category)
@@ -212,7 +307,7 @@ export default function App() {
     return i >= 0 ? i : 0
   }, [selected, categoryPeers])
 
-  // 6 ближайших маркеров («Рядом»)
+  // 6 closest markers ("Nearby")
   const nearbyMarkers = useMemo<NearbyItem[]>(() => {
     if (!selected) return []
     const [sy, sx] = selected.coords
@@ -231,7 +326,7 @@ export default function App() {
     return top
   }, [selected, allMarkers])
 
-  // Все остальные точки текущей категории («Ещё в категории»), отсортированные по близости
+  // Other spots in same category sorted by proximity
   const moreInCategory = useMemo<NearbyItem[]>(() => {
     if (!selected) return []
     const [sy, sx] = selected.coords
@@ -275,12 +370,12 @@ export default function App() {
       const target = allMarkers.find((m) => m.id === markerId)
       setChapterOpen(false)
       if (!target) {
-        setToast('Точка не найдена на карте')
+        setToast(t.toastChapterMarkerNotFound)
         return
       }
       handleSelectOther(target)
     },
-    [allMarkers, handleSelectOther],
+    [allMarkers, handleSelectOther, t.toastChapterMarkerNotFound],
   )
   const closeSelected = useCallback(() => {
     setSelected(null)
@@ -317,7 +412,7 @@ export default function App() {
   const activatePlannedRoute = useCallback(
     (stops: MarkerData[], startCoords: [number, number] | null) => {
       if (stops.length === 0) {
-        setToast('Нет ненайденных точек для построения маршрута')
+        setToast(t.toastNoUnfoundStops)
         return
       }
       setRouteStart(null)
@@ -326,8 +421,8 @@ export default function App() {
       setActiveStopIndex(0)
       const first = stops[0]
       setSelected(first)
-      const total = formatMeters(routeLengthMeters(startCoords, stops))
-      setToast(`Маршрут: ${stops.length} точек · ${total}`)
+      const total = formatMeters(routeLengthMeters(startCoords, stops), lang)
+      setToast(t.toastRouteBuilt(stops.length, total))
 
       if (map) {
         const pts: [number, number][] = [
@@ -342,7 +437,7 @@ export default function App() {
         replaceMapUrl(first.id, { zoom: Math.max(map.getZoom(), 2), y: first.coords[0], x: first.coords[1] })
       }
     },
-    [map, focusMarkerOnMap],
+    [map, focusMarkerOnMap, lang, t],
   )
 
   const handlePickPlayerPos = useCallback(() => {
@@ -352,14 +447,14 @@ export default function App() {
     setDevMode(false)
     setSelected(null)
     syncUrlOnDeselect()
-    setToast('Нажмите на карту, где находится персонаж')
-  }, [syncUrlOnDeselect])
+    setToast(t.toastPickPlayer)
+  }, [syncUrlOnDeselect, t.toastPickPlayer])
 
   const handleClearPlayerPos = useCallback(() => {
     setPlayerPos(null)
     setPickPlayerMode(false)
-    setToast('Пин позиции персонажа убран')
-  }, [])
+    setToast(t.toastPlayerCleared)
+  }, [t.toastPlayerCleared])
 
   const handleBuildNearbyLoot = useCallback(() => {
     setRouteModalOpen(false)
@@ -421,7 +516,7 @@ export default function App() {
         return n
       })
 
-      // Автопереход к следующей точке активного маршрута, когда текущая отмечена как «Нашёл»
+      // Auto-advance to next stop on active planned route when current stop is marked Found
       if (willBeFound && plannedRoute.length > 0 && plannedRoute[activeStopIndex]?.id === id) {
         const len = plannedRoute.length
         let nextIdx = -1
@@ -443,12 +538,12 @@ export default function App() {
           setTimeout(() => {
             setPlannedRoute([])
             setActiveStopIndex(0)
-            setToast('Маршрут пройден! Все точки найдены ✓')
+            setToast(t.toastRouteCompleted)
           }, 260)
         }
       }
     },
-    [found, plannedRoute, activeStopIndex, selectAndFocus],
+    [found, plannedRoute, activeStopIndex, selectAndFocus, t.toastRouteCompleted],
   )
 
   const showAll = useCallback(() => {
@@ -460,19 +555,22 @@ export default function App() {
   const hideAll = useCallback(() => setEnabled(new Set()), [])
   const toggleHideFound = useCallback(() => setHideFound((v) => !v), [])
   const clearCustom = useCallback(() => {
-    if (window.confirm('Удалить все свои метки?')) setCustom([])
-  }, [])
+    if (window.confirm(t.confirmClearCustom)) setCustom([])
+  }, [t.confirmClearCustom])
 
-  const handleCopyCoords = useCallback((text: string) => {
-    if (navigator.clipboard?.writeText) {
-      navigator.clipboard
-        .writeText(text)
-        .then(() => setToast(`Координаты скопированы: ${text}`))
-        .catch(() => setToast(`Координаты: ${text}`))
-    } else {
-      setToast(`Координаты: ${text}`)
-    }
-  }, [])
+  const handleCopyCoords = useCallback(
+    (text: string) => {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(text)
+          .then(() => setToast(t.toastCoordsCopied(text)))
+          .catch(() => setToast(t.toastCoordsFallback(text)))
+      } else {
+        setToast(t.toastCoordsFallback(text))
+      }
+    },
+    [t],
+  )
 
   const handleShare = useCallback(
     (m: MarkerData) => {
@@ -482,13 +580,21 @@ export default function App() {
       if (navigator.clipboard?.writeText) {
         navigator.clipboard
           .writeText(url)
-          .then(() => setToast('Ссылка скопирована'))
+          .then(() => setToast(t.toastLinkCopied))
           .catch(() => setToast(url))
       } else {
-        window.prompt('Скопируйте ссылку:', url)
+        window.prompt(t.toastCopyLinkPrompt, url)
       }
     },
-    [map],
+    [map, t],
+  )
+
+  const calcDistance = useCallback(
+    (a: [number, number], b: [number, number]) => {
+      const meters = Math.hypot(a[0] - b[0], a[1] - b[1]) * METERS_PER_PX
+      return formatDistance(meters, lang)
+    },
+    [lang],
   )
 
   const handleSetRouteStart = useCallback(
@@ -497,17 +603,17 @@ export default function App() {
       setRouteStart(m)
       if (routeEnd && routeEnd.id === m.id) {
         setRouteEnd(null)
-        setToast('Точка A выбрана. Выберите точку назначения «Маршрут сюда»')
+        setToast(t.toastPointASet)
         return
       }
       if (routeEnd) {
-        setToast(`Маршрут построен: ${formatDistance(m.coords, routeEnd.coords)}`)
+        setToast(t.toastABRouteBuilt(calcDistance(m.coords, routeEnd.coords)))
         map?.fitBounds(L.latLngBounds([m.coords, routeEnd.coords]).pad(0.35), { animate: true })
       } else {
-        setToast('Точка A выбрана. Выберите цель и нажмите «Маршрут сюда»')
+        setToast(t.toastPointASet)
       }
     },
-    [routeEnd, map],
+    [routeEnd, map, calcDistance, t],
   )
 
   const handleSetRouteEnd = useCallback(
@@ -516,17 +622,17 @@ export default function App() {
       setRouteEnd(m)
       if (routeStart && routeStart.id === m.id) {
         setRouteStart(null)
-        setToast('Точка B выбрана. Выберите старт кнопкой «Отсюда»')
+        setToast(t.toastPointBSet)
         return
       }
       if (routeStart) {
-        setToast(`Маршрут построен: ${formatDistance(routeStart.coords, m.coords)}`)
+        setToast(t.toastABRouteBuilt(calcDistance(routeStart.coords, m.coords)))
         map?.fitBounds(L.latLngBounds([routeStart.coords, m.coords]).pad(0.35), { animate: true })
       } else {
-        setToast('Точка B выбрана. Выберите старт и нажмите «Отсюда»')
+        setToast(t.toastPointBSet)
       }
     },
-    [routeStart, map],
+    [routeStart, map, calcDistance, t],
   )
 
   const clearRoute = useCallback(() => {
@@ -552,11 +658,11 @@ export default function App() {
         return
       }
       if (devMode) {
-        const text = `{ id: 'new', category: 'video', title: 'Название', description: '', coords: [${y}, ${x}] },`
+        const text = `{ id: 'new', category: 'video', title_en: 'Title', title_ru: 'Название', description_en: '', description_ru: '', coords: [${y}, ${x}] },`
         navigator.clipboard
           ?.writeText(text)
-          .then(() => setToast(`Скопировано: [${y}, ${x}]`))
-          .catch(() => setToast(`Координаты: [${y}, ${x}]`))
+          .then(() => setToast(t.toastDevCopied(y, x)))
+          .catch(() => setToast(t.toastDevFallback(y, x)))
         return
       }
       if (addMode) {
@@ -567,7 +673,7 @@ export default function App() {
       setSelected(null)
       syncUrlOnDeselect()
     },
-    [pickPlayerMode, plannedRoute, found, allMarkers, activatePlannedRoute, devMode, addMode, syncUrlOnDeselect],
+    [pickPlayerMode, plannedRoute, found, allMarkers, activatePlannedRoute, devMode, addMode, syncUrlOnDeselect, t],
   )
 
   const closeCustomModal = useCallback(() => setPendingCustomCoords(null), [])
@@ -578,9 +684,11 @@ export default function App() {
       const m: MarkerData = {
         id: `c${Date.now()}`,
         category: 'custom',
-        title: draft.title,
+        title_en: draft.title,
+        title_ru: draft.title,
         district: 'Leonida',
-        description: draft.description,
+        description_en: draft.description,
+        description_ru: draft.description,
         coords: pendingCustomCoords,
         custom: true,
         ...(draft.image ? { image: draft.image } : {}),
@@ -589,9 +697,9 @@ export default function App() {
       setEnabled((s) => (s.has('custom') ? s : new Set(s).add('custom')))
       setPendingCustomCoords(null)
       selectAndFocus(m)
-      setToast('Метка добавлена в «Мои метки»')
+      setToast(t.toastCustomAdded)
     },
-    [pendingCustomCoords, selectAndFocus],
+    [pendingCustomCoords, selectAndFocus, t.toastCustomAdded],
   )
 
   const deleteCustom = useCallback(
@@ -622,8 +730,13 @@ export default function App() {
     [selected, deleteCustom],
   )
 
-  const routeDistance = routeStart && routeEnd ? formatDistance(routeStart.coords, routeEnd.coords) : null
+  const routeDistance = routeStart && routeEnd ? calcDistance(routeStart.coords, routeEnd.coords) : null
   const hasTopRouteBanner = Boolean(plannedRoute.length > 0 || (routeStart && routeEnd && routeDistance))
+  const chapterLabel = chapterId
+    ? lang === 'en'
+      ? CHAPTER_BY_ID[chapterId].shortLabel_en
+      : CHAPTER_BY_ID[chapterId].shortLabel_ru
+    : null
 
   const modeBtn = (on: boolean) =>
     `h-11 px-3.5 rounded-xl text-sm font-medium border shadow-lg flex items-center gap-2 transition-colors ${
@@ -659,25 +772,25 @@ export default function App() {
         onOpenFilters={openFilters}
         foundCount={foundBuiltIn}
         total={MARKERS.length}
-        chapterLabel={chapterId ? CHAPTER_BY_ID[chapterId].shortLabel : null}
+        chapterLabel={chapterLabel}
         onOpenChapter={openChapter}
         quick={quick}
         onToggleQuick={toggleQuick}
       />
 
-      {/* Плавающая плашка прогресса планировщика маршрута */}
+      {/* Planned route progress pill */}
       {plannedRoute.length > 0 && (
         <div className="fixed z-[800] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/65 shadow-2xl shadow-black/70">
           <button
             onClick={() => handleSelectRouteStop(activeStopIndex)}
             className="flex items-center gap-1.5 text-left min-w-0"
-            title="Перейти к текущей точке маршрута"
+            title={t.jumpCurrentStopTitle}
           >
             <span className="inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-accent text-[11px] font-black text-white shrink-0 tabular-nums">
               {activeStopIndex + 1}
             </span>
             <span className="text-xs sm:text-sm font-bold text-white whitespace-nowrap tabular-nums">
-              Точка {activeStopIndex + 1} из {plannedRoute.length}
+              {t.stopProgress(activeStopIndex + 1, plannedRoute.length)}
             </span>
           </button>
           <span className="w-px h-5 bg-white/15 shrink-0" />
@@ -685,18 +798,18 @@ export default function App() {
             onClick={handleNextRouteStop}
             className="px-2.5 h-8 rounded-xl bg-accent hover:brightness-110 text-xs font-semibold text-white whitespace-nowrap transition-all"
           >
-            Следующая
+            {t.nextStopBtn}
           </button>
           <button
             onClick={clearPlannedRoute}
             className="px-2.5 h-8 rounded-xl bg-card hover:bg-white/10 border border-white/10 text-xs font-semibold text-white/85 hover:text-white whitespace-nowrap transition-colors"
           >
-            Завершить маршрут
+            {t.finishRouteBtn}
           </button>
         </div>
       )}
 
-      {/* Плавающая панель активного маршрута A → B */}
+      {/* Active A -> B route banner */}
       {plannedRoute.length === 0 && routeStart && routeEnd && routeDistance && (
         <div className="fixed z-[800] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/60 shadow-2xl shadow-black/70">
           <button
@@ -704,7 +817,7 @@ export default function App() {
               map?.fitBounds(L.latLngBounds([routeStart.coords, routeEnd.coords]).pad(0.35), { animate: true })
             }
             className="flex items-center gap-2 text-left min-w-0"
-            title="Показать маршрут целиком"
+            title={t.showFullRouteTitle}
           >
             <span className="inline-flex items-center justify-center w-5 h-5 rounded-full border border-accent text-[11px] font-black text-accent shrink-0">
               A
@@ -720,18 +833,17 @@ export default function App() {
             onClick={clearRoute}
             className="px-2.5 py-1 rounded-xl bg-card hover:bg-accent/25 border border-white/10 text-xs font-semibold text-white whitespace-nowrap transition-colors"
           >
-            Сбросить маршрут
+            {t.resetRouteBtn}
           </button>
         </div>
       )}
 
-      {/* Левые нижние кнопки (на мобильных прячем при открытой шторке, на ПК сдвигаем правее карточки) */}
+      {/* Bottom-left controls */}
       <div
         className={`absolute bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-[500] flex-col gap-2 items-start transition-all ${
           selected ? 'hidden md:flex md:left-[424px]' : 'flex left-3'
         }`}
       >
-        {/* Позиция игрока + кнопка планировщика «Маршрут» */}
         <div className="flex items-center gap-2">
           <button
             onClick={() => {
@@ -741,8 +853,8 @@ export default function App() {
                 handlePickPlayerPos()
               }
             }}
-            aria-label="Указать позицию персонажа"
-            title="Я здесь: указать позицию персонажа на карте"
+            aria-label={t.pickPlayerAria}
+            title={t.pickPlayerTitle}
             className={`w-11 h-11 rounded-2xl border shadow-lg flex items-center justify-center transition-colors ${
               pickPlayerMode
                 ? 'bg-accent border-accent text-white'
@@ -760,8 +872,8 @@ export default function App() {
 
           <button
             onClick={openRouteModal}
-            aria-label="Планировщик маршрута"
-            title="Маршрут"
+            aria-label={t.routePlannerAria}
+            title={t.routeTitle}
             className={`relative h-11 px-3.5 rounded-2xl border shadow-lg flex items-center gap-2 text-sm font-semibold transition-colors ${
               plannedRoute.length > 0
                 ? 'bg-accent border-accent text-white'
@@ -773,7 +885,7 @@ export default function App() {
               <path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15" />
               <circle cx="18" cy="5" r="3" />
             </svg>
-            <span>Маршрут</span>
+            <span>{t.routeTitle}</span>
             {plannedRoute.length > 0 && (
               <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-[#1A1525] text-[11px] font-extrabold text-accent tabular-nums">
                 {plannedRoute.length}
@@ -790,10 +902,10 @@ export default function App() {
             setPickPlayerMode(false)
             setSelected(null)
             syncUrlOnDeselect()
-            if (!addMode) setToast('Нажмите на карту, чтобы поставить метку')
+            if (!addMode) setToast(t.toastAddModeHint)
           }}
         >
-          <span className="text-lg leading-none">＋</span> {addMode ? 'Нажмите на карту…' : 'Добавить свою метку'}
+          <span className="text-lg leading-none">＋</span> {addMode ? t.addMarkerPicking : t.addMarkerBtn}
         </button>
         <button
           className={modeBtn(devMode)}
@@ -803,10 +915,10 @@ export default function App() {
             setPickPlayerMode(false)
             setSelected(null)
             syncUrlOnDeselect()
-            if (!devMode) setToast('Режим разработчика: клик копирует координаты')
+            if (!devMode) setToast(t.toastDevModeHint)
           }}
         >
-          <span className="font-mono text-xs">{'</>'}</span> Режим разработчика (координаты)
+          <span className="font-mono text-xs">{'</>'}</span> {t.devModeBtn}
         </button>
       </div>
 
@@ -818,7 +930,7 @@ export default function App() {
         rel="noreferrer"
         className="hidden sm:inline-flex fixed z-[450] right-16 bottom-[max(0.75rem,env(safe-area-inset-bottom))] px-2 py-1 rounded-lg bg-[#1A1525]/85 border border-white/10 text-[10px] text-white/60 hover:text-white transition-colors"
       >
-        Карта: gtadb.org · CC BY 4.0
+        {t.mapCredit}
       </a>
 
       {selected && (
@@ -849,6 +961,8 @@ export default function App() {
         onSave={handleSaveCustomMarker}
         onClose={closeCustomModal}
       />
+
+      <InstallAppModal open={installModalOpen} isIos={isIos} onClose={closeInstallModal} />
 
       <RouteModal
         open={routeModalOpen}
@@ -884,6 +998,8 @@ export default function App() {
         onToggleHideFound={toggleHideFound}
         customCount={custom.length}
         onClearCustom={clearCustom}
+        showInstallButton={!isStandalone}
+        onInstallApp={handleInstallApp}
       />
 
       {toast && (

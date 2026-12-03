@@ -1,4 +1,5 @@
 import { memo, useEffect, useState, type FormEvent } from 'react'
+import { useLang } from '../i18n'
 
 export interface CustomMarkerDraft {
   title: string
@@ -13,6 +14,7 @@ interface Props {
 }
 
 const CustomMarkerModal = memo(function CustomMarkerModal({ coords, onSave, onClose }: Props) {
+  const { t } = useLang()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [image, setImage] = useState('')
@@ -35,8 +37,8 @@ const CustomMarkerModal = memo(function CustomMarkerModal({ coords, onSave, onCl
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
     onSave({
-      title: title.trim() || 'Моя метка',
-      description: description.trim() || 'Пользовательская метка, сохранённая на вашем устройстве.',
+      title: title.trim() || t.defaultCustomTitle,
+      description: description.trim() || t.defaultCustomDesc,
       image: /^https?:\/\/.+/i.test(trimmedImg) ? trimmedImg : '',
     })
   }
@@ -45,7 +47,7 @@ const CustomMarkerModal = memo(function CustomMarkerModal({ coords, onSave, onCl
     <div
       className="fixed inset-0 z-[1050] flex items-end md:items-center md:justify-center"
       role="dialog"
-      aria-label="Добавить свою метку"
+      aria-label={t.addCustomTitle}
     >
       <div className="absolute inset-0 bg-black/65" onClick={onClose} />
       <form
@@ -56,15 +58,15 @@ const CustomMarkerModal = memo(function CustomMarkerModal({ coords, onSave, onCl
 
         <div className="flex items-center justify-between px-5 pt-3.5 pb-2.5">
           <div>
-            <h2 className="text-lg font-bold text-white leading-tight">Добавить свою метку</h2>
+            <h2 className="text-lg font-bold text-white leading-tight">{t.addCustomTitle}</h2>
             <p className="text-xs text-white/50 font-mono mt-0.5">
-              Координаты: {Math.round(coords[0])}, {Math.round(coords[1])}
+              {t.coordsLabel} {Math.round(coords[0])}, {Math.round(coords[1])}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Закрыть"
+            aria-label={t.close}
             className="w-8 h-8 rounded-full bg-card text-white/80 hover:text-white hover:bg-accent/30 flex items-center justify-center transition-colors"
           >
             ✕
@@ -73,32 +75,30 @@ const CustomMarkerModal = memo(function CustomMarkerModal({ coords, onSave, onCl
 
         <div className="overflow-y-auto no-scrollbar px-5 pb-5 space-y-3">
           <div>
-            <label className="block text-xs font-semibold text-white/75 mb-1">Название</label>
+            <label className="block text-xs font-semibold text-white/75 mb-1">{t.customNameLabel}</label>
             <input
               type="text"
               autoFocus
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Например: Тайник у пирса"
+              placeholder={t.customNamePlaceholder}
               className="w-full h-10 px-3 rounded-xl bg-card border border-white/10 focus:border-accent outline-none text-sm text-white placeholder:text-white/35"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-white/75 mb-1">Описание (необязательно)</label>
+            <label className="block text-xs font-semibold text-white/75 mb-1">{t.customDescLabel}</label>
             <textarea
               rows={2}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Где лежит, код от двери или заметка..."
+              placeholder={t.customDescPlaceholder}
               className="w-full px-3 py-2 rounded-xl bg-card border border-white/10 focus:border-accent outline-none text-sm text-white placeholder:text-white/35 resize-none"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-semibold text-white/75 mb-1">
-              Ссылка на скриншот (необязательно)
-            </label>
+            <label className="block text-xs font-semibold text-white/75 mb-1">{t.customImageLabel}</label>
             <input
               type="url"
               value={image}
@@ -113,7 +113,7 @@ const CustomMarkerModal = memo(function CustomMarkerModal({ coords, onSave, onCl
               <div className="mt-2 h-28 rounded-xl overflow-hidden border border-white/10 bg-card">
                 <img
                   src={trimmedImg}
-                  alt="Предпросмотр скриншота"
+                  alt={t.customImagePreviewAlt}
                   onError={() => setPreviewErr(true)}
                   className="w-full h-full object-cover"
                 />
@@ -127,13 +127,13 @@ const CustomMarkerModal = memo(function CustomMarkerModal({ coords, onSave, onCl
               onClick={onClose}
               className="flex-1 h-10 rounded-xl bg-card border border-white/10 hover:border-white/25 text-sm font-semibold text-white/80 hover:text-white transition-colors"
             >
-              Отмена
+              {t.cancel}
             </button>
             <button
               type="submit"
               className="flex-1 h-10 rounded-xl bg-accent hover:brightness-110 text-sm font-semibold text-white transition-all"
             >
-              Сохранить метку
+              {t.saveMarker}
             </button>
           </div>
         </div>

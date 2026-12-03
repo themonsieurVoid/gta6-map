@@ -1,5 +1,6 @@
 import { memo, useState } from 'react'
 import { CATEGORIES, CUSTOM_CATEGORY, GROUPS } from '../data/categories'
+import { getCategoryName, getGroupName, useLang } from '../i18n'
 import type { Category } from '../types'
 
 interface Props {
@@ -15,6 +16,8 @@ interface Props {
   onToggleHideFound: () => void
   customCount: number
   onClearCustom: () => void
+  showInstallButton?: boolean
+  onInstallApp?: () => void
 }
 
 function Check({ state }: { state: 'on' | 'off' | 'mixed' }) {
@@ -41,6 +44,7 @@ function Dot({ cat }: { cat: Category }) {
 }
 
 const FilterPanel = memo(function FilterPanel(p: Props) {
+  const { lang, t } = useLang()
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
 
   if (!p.open) return null
@@ -58,7 +62,7 @@ const FilterPanel = memo(function FilterPanel(p: Props) {
       className="w-full flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-white/5 text-left"
     >
       <Dot cat={cat} />
-      <span className="flex-1 text-sm">{cat.name}</span>
+      <span className="flex-1 text-sm">{getCategoryName(cat, lang)}</span>
       <span className="text-xs text-white/50 tabular-nums">{p.counts[cat.id] ?? 0}</span>
       <Check state={p.enabled.has(cat.id) ? 'on' : 'off'} />
     </button>
@@ -75,15 +79,21 @@ const FilterPanel = memo(function FilterPanel(p: Props) {
       <div className="relative w-full md:w-[460px] max-h-[85vh] flex flex-col bg-panel rounded-t-3xl md:rounded-3xl border border-white/10 shadow-2xl shadow-black pb-[env(safe-area-inset-bottom)]">
         <div className="md:hidden mx-auto mt-2 h-1.5 w-10 rounded-full bg-white/20" />
         <div className="flex items-center justify-between px-5 pt-4 pb-3">
-          <h2 className="text-lg font-bold">Что показывать</h2>
-          <button onClick={p.onClose} aria-label="Закрыть" className="w-9 h-9 rounded-full bg-card hover:bg-accent/30">✕</button>
+          <h2 className="text-lg font-bold">{t.filterTitle}</h2>
+          <button onClick={p.onClose} aria-label={t.close} className="w-9 h-9 rounded-full bg-card hover:bg-accent/30">
+            ✕
+          </button>
         </div>
 
         <div className="flex flex-wrap gap-2 px-5 pb-3">
-          <button className={act} onClick={p.onShowAll}>Показать всё</button>
-          <button className={act} onClick={p.onHideAll}>Скрыть всё</button>
+          <button className={act} onClick={p.onShowAll}>
+            {t.showAll}
+          </button>
+          <button className={act} onClick={p.onHideAll}>
+            {t.hideAll}
+          </button>
           <button className={`${act} ${p.hideFound ? '!bg-accent !border-accent' : ''}`} onClick={p.onToggleHideFound}>
-            Скрыть найденные
+            {t.hideFound}
           </button>
           <button
             className={act}
@@ -91,7 +101,7 @@ const FilterPanel = memo(function FilterPanel(p: Props) {
               setCollapsed(allCollapsed ? new Set() : new Set(collapsibleGroups.map((g) => g.id)))
             }
           >
-            {allCollapsed ? 'Развернуть группы' : 'Свернуть группы'}
+            {allCollapsed ? t.expandGroups : t.collapseGroups}
           </button>
         </div>
 
@@ -106,7 +116,7 @@ const FilterPanel = memo(function FilterPanel(p: Props) {
                 <div className="flex items-center gap-2 px-3 py-2">
                   <button onClick={() => toggleGroup(g.id)} className="flex-1 flex items-center gap-2 text-left">
                     <span className="w-2.5 h-2.5 rounded-full" style={{ background: g.color }} />
-                    <span className="font-semibold text-sm">{g.name}</span>
+                    <span className="font-semibold text-sm">{getGroupName(g, lang)}</span>
                     <span className="text-white/40 text-xs">{isCollapsed ? '▸' : '▾'}</span>
                   </button>
                   <button onClick={() => p.onToggleMany(cats.map((c) => c.id), state !== 'on')}>
@@ -119,18 +129,41 @@ const FilterPanel = memo(function FilterPanel(p: Props) {
           })}
 
           <div className="rounded-2xl bg-card/60 p-1.5">
-            {CATEGORIES.filter((c) => c.group === 'single').map((c) => <Row key={c.id} cat={c} />)}
+            {CATEGORIES.filter((c) => c.group === 'single').map((c) => (
+              <Row key={c.id} cat={c} />
+            ))}
           </div>
 
           <div className="rounded-2xl bg-card/60 p-1.5">
-            <div className="px-3 pt-2 pb-1 font-semibold text-sm">Мои метки</div>
+            <div className="px-3 pt-2 pb-1 font-semibold text-sm">{t.myMarkers}</div>
             <Row cat={CUSTOM_CATEGORY} />
             {p.customCount > 0 && (
               <button onClick={p.onClearCustom} className="mx-3 mb-2 text-xs text-red-400 hover:underline">
-                Удалить все мои метки ({p.customCount})
+                {t.clearAllCustom(p.customCount)}
               </button>
             )}
           </div>
+
+          {p.showInstallButton && p.onInstallApp && (
+            <button
+              type="button"
+              onClick={p.onInstallApp}
+              className="w-full flex items-center gap-3 px-4 py-3 rounded-2xl bg-card/80 hover:bg-card border border-white/10 hover:border-accent/60 text-left transition-colors"
+            >
+              <span className="w-9 h-9 rounded-xl bg-accent/15 border border-accent/45 text-accent flex items-center justify-center shrink-0">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M12 3v12" />
+                  <path d="m7 10 5 5 5-5" />
+                  <path d="M5 20h14" />
+                </svg>
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-semibold text-white leading-tight">{t.installApp}</div>
+                <div className="text-[11px] text-white/55 truncate mt-0.5">{t.installAppSubtitle}</div>
+              </div>
+              <span className="text-white/45 text-sm">›</span>
+            </button>
+          )}
         </div>
       </div>
     </div>

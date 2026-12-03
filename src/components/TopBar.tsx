@@ -1,13 +1,7 @@
 import { memo } from 'react'
+import { useLang } from '../i18n'
 import type { QuickKey } from '../types'
 export type { QuickKey }
-
-export const QUICK_FILTERS: { key: QuickKey; label: string }[] = [
-  { key: 'video', label: 'С видео' },
-  { key: 'cars', label: 'Машины' },
-  { key: 'money', label: 'Деньги' },
-  { key: 'weapons', label: 'Оружие' },
-]
 
 interface Props {
   query: string
@@ -34,25 +28,68 @@ const TopBar = memo(function TopBar({
   quick,
   onToggleQuick,
 }: Props) {
+  const { lang, setLang, t } = useLang()
+
+  const quickFilters: { key: QuickKey; label: string }[] = [
+    { key: 'video', label: t.quickVideo },
+    { key: 'cars', label: t.quickCars },
+    { key: 'money', label: t.quickMoney },
+    { key: 'weapons', label: t.quickWeapons },
+  ]
+
   const chip = 'shrink-0 px-3.5 h-9 rounded-full text-sm font-medium border transition-colors whitespace-nowrap'
+
   return (
     <div className="absolute top-0 inset-x-0 z-[600] px-3 pb-3 pt-[max(12px,env(safe-area-inset-top))] pointer-events-none">
       <div className="max-w-2xl mx-auto pointer-events-auto">
-        <div className="flex items-center gap-2 h-12 rounded-2xl bg-[#1A1525]/95 border border-white/10 pl-2 pr-1.5 shadow-xl shadow-black/50">
-          <span className="px-2.5 py-1 rounded-lg bg-accent text-white text-xs font-extrabold tracking-wider">GTA 6</span>
+        <div className="flex items-center gap-1.5 sm:gap-2 h-12 rounded-2xl bg-[#1A1525]/95 border border-white/10 pl-2 pr-1.5 shadow-xl shadow-black/50">
+          <span className="px-2 sm:px-2.5 py-1 rounded-lg bg-accent text-white text-[11px] sm:text-xs font-extrabold tracking-wider shrink-0">
+            GTA 6
+          </span>
           <input
             value={query}
             onChange={(e) => onQuery(e.target.value)}
-            placeholder="Сейф, тачки, район..."
+            placeholder={t.searchPlaceholder}
             className="flex-1 min-w-0 bg-transparent outline-none text-sm placeholder:text-white/40"
           />
           {query && (
-            <button className="text-white/50 px-1" aria-label="Очистить" onClick={() => onQuery('')}>✕</button>
+            <button className="text-white/50 px-1 shrink-0" aria-label={t.clearSearch} onClick={() => onQuery('')}>
+              ✕
+            </button>
           )}
+
+          {/* Переключатель языка EN | RU */}
+          <div
+            role="group"
+            aria-label={t.langToggleAria}
+            className="shrink-0 flex items-center h-9 rounded-xl bg-card border border-white/10 p-0.5 text-[11px] font-bold"
+          >
+            <button
+              type="button"
+              onClick={() => setLang('en')}
+              aria-pressed={lang === 'en'}
+              className={`px-2 h-full rounded-[9px] transition-colors ${
+                lang === 'en' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              onClick={() => setLang('ru')}
+              aria-pressed={lang === 'ru'}
+              className={`px-2 h-full rounded-[9px] transition-colors ${
+                lang === 'ru' ? 'bg-accent text-white shadow-sm' : 'text-white/60 hover:text-white'
+              }`}
+            >
+              RU
+            </button>
+          </div>
+
           <button
             onClick={onOpenFilters}
-            aria-label="Фильтры"
-            className="relative w-9 h-9 rounded-xl bg-card flex items-center justify-center hover:bg-accent/30"
+            aria-label={t.filtersAria}
+            className="relative w-9 h-9 rounded-xl bg-card flex items-center justify-center hover:bg-accent/30 shrink-0"
           >
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
@@ -67,7 +104,8 @@ const TopBar = memo(function TopBar({
 
         <div className="flex gap-2 mt-2 overflow-x-auto no-scrollbar pb-1">
           <span className={`${chip} bg-[#1A1525]/95 border-accent/50 text-white flex items-center`}>
-            Нашёл <b className="mx-1 text-accent">{foundCount}</b> из {total}
+            {t.foundPrefix} <b className="mx-1 text-accent tabular-nums">{foundCount}</b> {t.foundOf}{' '}
+            <span className="ml-1 tabular-nums">{total}</span>
           </span>
           <button
             onClick={onOpenChapter}
@@ -78,10 +116,10 @@ const TopBar = memo(function TopBar({
             }`}
           >
             <span className="w-2 h-2 rounded-full bg-accent shrink-0" aria-hidden="true" />
-            <span>{chapterLabel ?? 'Моя глава'}</span>
+            <span>{chapterLabel ?? t.myChapter}</span>
             <span className="text-accent text-xs leading-none">▾</span>
           </button>
-          {QUICK_FILTERS.map((q) => {
+          {quickFilters.map((q) => {
             const on = quick.has(q.key)
             return (
               <button

@@ -1,31 +1,35 @@
+export type Lang = 'en' | 'ru'
 export type GroupId = 'video' | 'heist' | 'transport' | 'fun' | 'collect' | 'places' | 'single'
 export type QuickKey = 'video' | 'cars' | 'money' | 'weapons'
 
 export interface Category {
   id: string
-  name: string
+  name_en: string
+  name_ru: string
   group: GroupId
   color: string
   icon: string
-  /** Быстрые фильтры, к которым относится вся категория */
+  /** Quick filters that include this entire category */
   quick?: Exclude<QuickKey, 'video'>[]
 }
 
 export interface Group {
   id: GroupId
-  name: string
+  name_en: string
+  name_ru: string
   color: string
 }
 
 export interface MarkerData {
   id: string
   category: string
-  title: string
-  originalTitle?: string
+  title_en: string
+  title_ru: string
   district?: string
   county?: string
-  description: string
-  /** [y, x] в нативных мировых метрах GTA VI (1:1 с тайлами gtadb.org) */
+  description_en: string
+  description_ru: string
+  /** [y, x] in native GTA VI world meters (1:1 with gtadb.org tiles) */
   coords: [number, number]
   video?: string
   image?: string

@@ -12,6 +12,7 @@ import {
   MIN_ZOOM,
 } from '../config/mapConfig'
 import { CATEGORY_BY_ID, CUSTOM_CATEGORY } from '../data/categories'
+import { useLang } from '../i18n'
 import { replaceMapUrl, type MapViewState } from '../utils/urlSync'
 import { createBadgeIcon, type BadgeMode } from './markerBadge'
 import type { MarkerData } from '../types'
@@ -82,12 +83,12 @@ function makeStepBadgeIcon(step: number, isActive: boolean, isDone: boolean) {
   })
 }
 
-function makePlayerPinIcon() {
+function makePlayerPinIcon(title: string) {
   return L.divIcon({
     className: 'pin-wrap',
     iconSize: [22, 22],
     iconAnchor: [11, 11],
-    html: '<div class="player-pin" title="Ваша позиция"></div>',
+    html: `<div class="player-pin" title="${title.replace(/"/g, '&quot;')}"></div>`,
   })
 }
 
@@ -125,6 +126,7 @@ const MapView = memo(function MapView({
   onMapClick,
   onReady,
 }: Props) {
+  const { t } = useLang()
   const elRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const clusterRef = useRef<MarkerClusterGroup | null>(null)
@@ -399,15 +401,15 @@ const MapView = memo(function MapView({
       }).addTo(routeLayer)
     }
 
-    // 3. Пин позиции персонажа («Я здесь»)
+    // 3. Player position pin
     if (playerPos) {
       L.marker(playerPos, {
-        icon: makePlayerPinIcon(),
+        icon: makePlayerPinIcon(t.yourPosition),
         interactive: false,
         zIndexOffset: 780,
       }).addTo(routeLayer)
     }
-  }, [routeStart, routeEnd, playerPos, plannedRoute, activeStopIndex, found])
+  }, [routeStart, routeEnd, playerPos, plannedRoute, activeStopIndex, found, t.yourPosition])
 
   return <div ref={elRef} className="fixed inset-0 w-[100vw] h-[100dvh] bg-[var(--ocean-color,#3090B0)]" />
 })
