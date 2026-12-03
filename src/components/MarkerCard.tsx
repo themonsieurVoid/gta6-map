@@ -168,7 +168,7 @@ const MarkerCard = memo(function MarkerCard({
           {/* 3. Превью локации (120px) */}
           <div className="relative h-[120px] rounded-2xl overflow-hidden border border-white/10 bg-[var(--ocean-color,#3090B0)]">
             {viewMode === 'map' || !hasMedia ? (
-              <MiniMapPreview coords={marker.coords} color={catColor} icon={catIcon} />
+              <MiniMapPreview coords={marker.coords} category={marker.category} color={catColor} />
             ) : marker.image && !imgError ? (
               <div className="relative w-full h-full">
                 <img

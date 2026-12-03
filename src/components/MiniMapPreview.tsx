@@ -1,26 +1,18 @@
 import { memo, useEffect, useRef } from 'react'
 import L from 'leaflet'
 import { createLeonidaTileLayer, LEONIDA_CRS, MAX_ZOOM, MIN_ZOOM } from '../config/mapConfig'
+import { createBadgeIcon } from './markerBadge'
 
 interface Props {
   coords: [number, number]
+  category: string
   color: string
-  icon: string
 }
 
 /** Приближение z=4 (0.5 px/м): чёткий крупный план улиц и зданий вокруг точки. */
 const MINI_ZOOM = 4
 
-function makeCenterPin(color: string, icon: string) {
-  return L.divIcon({
-    className: 'pin-wrap',
-    iconSize: [34, 42],
-    iconAnchor: [17, 40],
-    html: `<div class="pin pin-drop pin-mini-ring" style="--c:${color}"><span>${icon}</span></div>`,
-  })
-}
-
-const MiniMapPreview = memo(function MiniMapPreview({ coords, color, icon }: Props) {
+const MiniMapPreview = memo(function MiniMapPreview({ coords, category, color }: Props) {
   const elRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const pinRef = useRef<L.Marker | null>(null)
@@ -48,7 +40,7 @@ const MiniMapPreview = memo(function MiniMapPreview({ coords, color, icon }: Pro
     mapRef.current = map
 
     const pin = L.marker(coords, {
-      icon: makeCenterPin(color, icon),
+      icon: createBadgeIcon(category, color, 'selected', false),
       interactive: false,
     }).addTo(map)
     pinRef.current = pin
@@ -69,9 +61,9 @@ const MiniMapPreview = memo(function MiniMapPreview({ coords, color, icon }: Pro
     const pin = pinRef.current
     if (!map || !pin) return
     pin.setLatLng(coords)
-    pin.setIcon(makeCenterPin(color, icon))
+    pin.setIcon(createBadgeIcon(category, color, 'selected', false))
     map.setView(coords, MINI_ZOOM, { animate: false })
-  }, [coords, color, icon])
+  }, [coords, category, color])
 
   return <div ref={elRef} className="w-full h-full pointer-events-none select-none bg-[var(--ocean-color,#3090B0)]" />
 })

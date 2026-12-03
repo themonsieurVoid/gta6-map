@@ -11,6 +11,7 @@ import {
 } from '../config/mapConfig'
 import { CATEGORY_BY_ID, CUSTOM_CATEGORY } from '../data/categories'
 import { replaceMapUrl, type MapViewState } from '../utils/urlSync'
+import { createBadgeIcon, type BadgeMode } from './markerBadge'
 import type { MarkerData } from '../types'
 
 interface Props {
@@ -27,9 +28,6 @@ interface Props {
   onReady: (map: L.Map) => void
 }
 
-/** Крупные HTML пины-капли только для «Секретов с видео», «Убежищ» и своих меток; все остальные — L.circleMarker на Canvas. */
-const DROP_CATS = new Set(['video', 'easter', 'custom', 'safehouse'])
-
 /** Ключевые категории, видимые всегда (даже на общем плане). */
 const OVERVIEW_CATS = new Set([
   'video', 'easter', 'safehouse', 'custom',
@@ -37,7 +35,7 @@ const OVERVIEW_CATS = new Set([
   'jewelry', 'crime', 'contacts', 'golf', 'fishing',
 ])
 
-/** Плотные второстепенные категории, появляющиеся при сильном приближении. */
+/** Плотные второстепенные категории, появляющиеся при приближении. */
 const DENSE_CATS = new Set([
   'atm', 'atm_tow', 'safes', 'chargers', 'food', 'street_food', 'shops_rob',
   'rare_cars', 'weapons', 'aerial', 'games', 'cards', 'doubloons', 'flamingos',
@@ -46,8 +44,8 @@ const DENSE_CATS = new Set([
 
 const MEDIUM_ZOOM_LOD = 1.5
 const CLOSE_ZOOM_LOD = 2.75
-/** Порог зума, с которого «С видео», «Пасхалки», «Убежища» и «Мои метки» становятся крупными пинами-каплями. */
-const DROP_PIN_MIN_ZOOM = 2
+/** Порог зума: ниже — компактные 14px кружки без SVG, начиная с 1.5 — полные 26px бейджи с SVG-иконками. */
+const FULL_BADGE_MIN_ZOOM = 1.5
 
 function passesLod(category: string, zoom: number, bypassLod: boolean): boolean {
   if (bypassLod || OVERVIEW_CATS.has(category)) return true
@@ -55,29 +53,9 @@ function passesLod(category: string, zoom: number, bypassLod: boolean): boolean 
   return zoom >= MEDIUM_ZOOM_LOD
 }
 
-function getCat(m: MarkerData) {
-  return m.category === 'custom' ? CUSTOM_CATEGORY : CATEGORY_BY_ID[m.category]
-}
-
-function makeDropIcon(m: MarkerData, isFound: boolean, selected: boolean) {
-  const cat = getCat(m)
-  const color = cat?.color ?? '#EB1E8A'
-  const cls = `pin pin-drop ${isFound ? 'pin-found' : ''} ${selected ? 'pin-selected' : ''}`
-  return L.divIcon({
-    className: 'pin-wrap',
-    iconSize: [38, 46],
-    iconAnchor: [19, 44],
-    html: `<div class="${cls}" style="--c:${color}"><span>${cat?.icon ?? '•'}</span></div>`,
-  })
-}
-
-function makeSelectedRingIcon() {
-  return L.divIcon({
-    className: 'pin-wrap',
-    iconSize: [34, 34],
-    iconAnchor: [17, 17],
-    html: '<div class="selected-ring"></div>',
-  })
+function getCatColor(category: string): string {
+  const cat = category === 'custom' ? CUSTOM_CATEGORY : CATEGORY_BY_ID[category]
+  return cat?.color ?? '#EB1E8A'
 }
 
 function makeRouteBadgeIcon(label: 'A' | 'B') {
@@ -85,43 +63,16 @@ function makeRouteBadgeIcon(label: 'A' | 'B') {
   return L.divIcon({
     className: 'pin-wrap',
     iconSize: [26, 26],
-    iconAnchor: [13, 30],
+    iconAnchor: [13, 34],
     html: `<div class="${cls}">${label}</div>`,
   })
 }
 
-function circleRadiusFor(m: MarkerData, selected: boolean, zoom: number): number {
-  if (selected) return 9
-  // На общем плане «С видео» и «Убежища» рендерятся как компактные точки radius: 6
-  if (DROP_CATS.has(m.category)) return 6
-  return zoom >= 3.5 ? 6 : 4.5
-}
-
-function circleStyle(
-  m: MarkerData,
-  isFound: boolean,
-  selected: boolean,
-  zoom: number,
-): L.CircleMarkerOptions {
-  const color = getCat(m)?.color ?? '#EB1E8A'
-  const isSpecial = DROP_CATS.has(m.category)
-  return {
-    radius: circleRadiusFor(m, selected, zoom),
-    color: selected ? '#EB1E8A' : '#ffffff',
-    weight: selected ? 3 : isSpecial ? 2 : zoom >= 3.5 ? 1.75 : 1.5,
-    opacity: selected ? 1 : isFound ? 0.45 : 1,
-    fillColor: color,
-    fillOpacity: selected ? 1 : isFound ? 0.4 : 0.95,
-  }
-}
-
 interface LayerEntry {
   marker: MarkerData
-  layer: L.Marker | L.CircleMarker
-  isDrop: boolean
+  layer: L.Marker
+  mode: BadgeMode
   isFound: boolean
-  isSelected: boolean
-  radius: number
 }
 
 const MapView = memo(function MapView({
@@ -139,7 +90,6 @@ const MapView = memo(function MapView({
   const elRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
   const groupRef = useRef<L.LayerGroup | null>(null)
-  const overlayRef = useRef<L.LayerGroup | null>(null)
   const routeRef = useRef<L.LayerGroup | null>(null)
   const canvasRef = useRef<L.Canvas | null>(null)
   const entriesRef = useRef<Map<string, LayerEntry>>(new Map())
@@ -163,15 +113,14 @@ const MapView = memo(function MapView({
   selectRef.current = onSelect
 
   /**
-   * Императивный viewport culling + zoom LOD.
-   * Не вызывает setState в React и обновляет только вошедшие/вышедшие маркеры.
+   * Императивный viewport culling + zoom LOD + адаптивный размер бейджей (14px -> 26px -> 32px).
+   * Не вызывает setState в React.
    */
   const syncViewportRef = useRef<() => void>(() => {})
   syncViewportRef.current = () => {
     const map = mapRef.current
     const group = groupRef.current
-    const canvas = canvasRef.current
-    if (!map || !group || !canvas) return
+    if (!map || !group) return
 
     const padded = map.getBounds().pad(0.25)
     const minY = padded.getSouth()
@@ -179,6 +128,7 @@ const MapView = memo(function MapView({
     const minX = padded.getWest()
     const maxX = padded.getEast()
     const zoom = map.getZoom()
+    const baseMode: BadgeMode = zoom >= FULL_BADGE_MIN_ZOOM ? 'full' : 'mini'
 
     const curFound = foundRef.current
     const curSelectedId = selectedRef.current?.id ?? null
@@ -198,7 +148,7 @@ const MapView = memo(function MapView({
       wanted.set(m.id, m)
     }
 
-    // Удаляем только вышедшие за экран / скрытые LOD слои
+    // Удаляем вышедшие за экран / скрытые LOD маркеры
     for (const [id, entry] of entries) {
       if (!wanted.has(id)) {
         group.removeLayer(entry.layer)
@@ -206,68 +156,35 @@ const MapView = memo(function MapView({
       }
     }
 
-    // Добавляем новые вошедшие в экран маркеры и обновляем форму/радиус при смене зума
-    let selectedCircle: L.CircleMarker | null = null
+    // Добавляем вошедшие маркеры и точечно обновляем иконки при смене зума / выбора / «Нашёл»
     for (const [id, m] of wanted) {
-      const shouldBeDrop = DROP_CATS.has(m.category) && zoom >= DROP_PIN_MIN_ZOOM
       const isFound = curFound.has(id)
       const isSelected = id === curSelectedId
-      const targetRadius = circleRadiusFor(m, isSelected, zoom)
+      const nextMode: BadgeMode = isSelected ? 'selected' : baseMode
+      const color = getCatColor(m.category)
 
       const existing = entries.get(id)
       if (existing) {
-        if (existing.isDrop !== shouldBeDrop) {
-          // Переключаем между компактным кружком (общий план) и крупной каплей (приближение)
-          group.removeLayer(existing.layer)
-          entries.delete(id)
-        } else {
-          if (!existing.isDrop && !existing.isSelected && existing.radius !== targetRadius) {
-            const cm = existing.layer as L.CircleMarker
-            const style = circleStyle(m, existing.isFound, false, zoom)
-            cm.setStyle(style)
-            cm.setRadius(targetRadius)
-            existing.radius = targetRadius
-          }
-          continue
+        if (existing.mode !== nextMode || existing.isFound !== isFound) {
+          existing.layer.setIcon(createBadgeIcon(m.category, color, nextMode, isFound))
+          existing.layer.setZIndexOffset(isSelected ? 650 : 0)
+          existing.mode = nextMode
+          existing.isFound = isFound
         }
+        continue
       }
 
-      let layer: L.Marker | L.CircleMarker
-      if (shouldBeDrop) {
-        layer = L.marker(m.coords, {
-          icon: makeDropIcon(m, isFound, isSelected),
-          riseOnHover: true,
-          zIndexOffset: isSelected ? 600 : 0,
-        })
-      } else {
-        layer = L.circleMarker(m.coords, {
-          ...circleStyle(m, isFound, isSelected, zoom),
-          renderer: canvas,
-          bubblingMouseEvents: false,
-        })
-        if (isSelected) selectedCircle = layer
-      }
+      const layer = L.marker(m.coords, {
+        icon: createBadgeIcon(m.category, color, nextMode, isFound),
+        riseOnHover: true,
+        zIndexOffset: isSelected ? 650 : 0,
+      })
       layer.on('click', (e) => {
         L.DomEvent.stopPropagation(e)
         selectRef.current(m)
       })
       group.addLayer(layer)
-      entries.set(id, { marker: m, layer, isDrop: shouldBeDrop, isFound, isSelected, radius: targetRadius })
-    }
-    selectedCircle?.bringToFront()
-
-    // Синхронизируем кольцо выделения (нужно, когда выбранный маркер отображается как circleMarker)
-    const overlay = overlayRef.current
-    if (overlay) {
-      overlay.clearLayers()
-      const sel = selectedRef.current
-      if (sel && !(DROP_CATS.has(sel.category) && zoom >= DROP_PIN_MIN_ZOOM)) {
-        L.marker(sel.coords, {
-          icon: makeSelectedRingIcon(),
-          interactive: false,
-          zIndexOffset: 500,
-        }).addTo(overlay)
-      }
+      entries.set(id, { marker: m, layer, mode: nextMode, isFound })
     }
   }
 
@@ -301,7 +218,6 @@ const MapView = memo(function MapView({
     canvasRef.current = renderer
     groupRef.current = L.layerGroup().addTo(map)
     routeRef.current = L.layerGroup().addTo(map)
-    overlayRef.current = L.layerGroup().addTo(map)
 
     const onViewChanged = () => {
       syncViewportRef.current()
@@ -320,7 +236,6 @@ const MapView = memo(function MapView({
       map.remove()
       mapRef.current = null
       groupRef.current = null
-      overlayRef.current = null
       routeRef.current = null
       canvasRef.current = null
       entriesRef.current.clear()
@@ -328,39 +243,10 @@ const MapView = memo(function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Синхронизируем видимые слои при смене списка маркеров, LOD-режима или закреплённых точек
+  // Синхронизируем слои при смене фильтров, LOD, выбранной точки, найденных меток или маршрута
   useEffect(() => {
     syncViewportRef.current()
-  }, [markers, bypassLod, selected, routeStart, routeEnd])
-
-  // Точечное обновление стилей при клике / отметке «найдено»
-  const selectedId = selected?.id ?? null
-  useEffect(() => {
-    const zoom = mapRef.current?.getZoom() ?? 1
-    let selectedCircle: L.CircleMarker | null = null
-    for (const entry of entriesRef.current.values()) {
-      const nextFound = found.has(entry.marker.id)
-      const nextSelected = entry.marker.id === selectedId
-      if (nextFound === entry.isFound && nextSelected === entry.isSelected) continue
-      entry.isFound = nextFound
-      entry.isSelected = nextSelected
-      if (entry.isDrop) {
-        const mk = entry.layer as L.Marker
-        mk.setIcon(makeDropIcon(entry.marker, nextFound, nextSelected))
-        mk.setZIndexOffset(nextSelected ? 600 : 0)
-      } else {
-        const cm = entry.layer as L.CircleMarker
-        const style = circleStyle(entry.marker, nextFound, nextSelected, zoom)
-        cm.setStyle(style)
-        if (style.radius !== undefined) {
-          cm.setRadius(style.radius)
-          entry.radius = style.radius
-        }
-        if (nextSelected) selectedCircle = cm
-      }
-    }
-    selectedCircle?.bringToFront()
-  }, [found, selectedId])
+  }, [markers, found, bypassLod, selected, routeStart, routeEnd])
 
   // Отрисовка маршрута A → B
   useEffect(() => {
