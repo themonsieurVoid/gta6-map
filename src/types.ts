@@ -29,6 +29,7 @@ export interface MarkerData {
   coords: [number, number]
   video?: string
   image?: string
+  images?: string[]
   hasVideo?: boolean
   custom?: boolean
 }

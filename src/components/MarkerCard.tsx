@@ -81,13 +81,28 @@ const MarkerCard = memo(function MarkerCard({
   const gameX = Math.round(marker.coords[1])
   const coordsText = `${gameY}, ${gameX}`
 
-  const hasMedia = Boolean(marker.image || marker.video || marker.hasVideo)
+  const photoList = (() => {
+    const urls: string[] = []
+    if (marker.image) urls.push(marker.image)
+    if (Array.isArray(marker.images)) {
+      for (const u of marker.images) {
+        if (u && !urls.includes(u)) urls.push(u)
+      }
+    }
+    return urls
+  })()
+
+  const hasMedia = Boolean(photoList.length > 0 || marker.video || marker.hasVideo)
   const [viewMode, setViewMode] = useState<'map' | 'media'>('map')
+  const [photoIdx, setPhotoIdx] = useState(0)
   const [imgError, setImgError] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
 
+  const currentPhoto = photoList[photoIdx] ?? null
+
   useEffect(() => {
     setViewMode('map')
+    setPhotoIdx(0)
     setImgError(false)
     setMoreOpen(false)
   }, [marker.id])
@@ -169,14 +184,43 @@ const MarkerCard = memo(function MarkerCard({
           <div className="relative h-[120px] rounded-2xl overflow-hidden border border-white/10 bg-[var(--ocean-color,#3090B0)]">
             {viewMode === 'map' || !hasMedia ? (
               <MiniMapPreview coords={marker.coords} category={marker.category} color={catColor} />
-            ) : marker.image && !imgError ? (
-              <div className="relative w-full h-full">
-                <img
-                  src={marker.image}
-                  alt={marker.title}
-                  onError={() => setImgError(true)}
-                  className="w-full h-full object-cover"
-                />
+            ) : currentPhoto && !imgError ? (
+              <div className="relative w-full h-full bg-[#0f0b18]">
+                <a href={currentPhoto} target="_blank" rel="noreferrer" title="Открыть фото в полном размере" className="block w-full h-full">
+                  <img
+                    src={currentPhoto}
+                    alt={marker.title}
+                    onError={() => setImgError(true)}
+                    className="w-full h-full object-cover"
+                  />
+                </a>
+                {photoList.length > 1 && (
+                  <>
+                    <button
+                      onClick={() => {
+                        setImgError(false)
+                        setPhotoIdx((i) => (i - 1 + photoList.length) % photoList.length)
+                      }}
+                      aria-label="Предыдущее фото"
+                      className="absolute left-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#1A1525]/90 border border-white/15 text-white flex items-center justify-center hover:bg-accent"
+                    >
+                      ‹
+                    </button>
+                    <button
+                      onClick={() => {
+                        setImgError(false)
+                        setPhotoIdx((i) => (i + 1) % photoList.length)
+                      }}
+                      aria-label="Следующее фото"
+                      className="absolute right-1.5 top-1/2 -translate-y-1/2 w-7 h-7 rounded-full bg-[#1A1525]/90 border border-white/15 text-white flex items-center justify-center hover:bg-accent"
+                    >
+                      ›
+                    </button>
+                    <span className="absolute bottom-1.5 right-2 px-2 py-0.5 rounded-full bg-[#1A1525]/90 border border-white/15 text-[10px] font-bold text-white tabular-nums">
+                      {photoIdx + 1} / {photoList.length}
+                    </span>
+                  </>
+                )}
                 {marker.video && (
                   <a
                     href={marker.video}
@@ -202,7 +246,7 @@ const MarkerCard = memo(function MarkerCard({
               </div>
             ) : (
               <div className="w-full h-full bg-card flex items-center justify-center text-xs text-white/45 px-4 text-center">
-                ▶ Медиа-материалы недоступны
+                ▶ Не удалось загрузить изображение
               </div>
             )}
 
@@ -222,7 +266,7 @@ const MarkerCard = memo(function MarkerCard({
                     viewMode === 'media' ? 'bg-accent text-white' : 'text-white/70 hover:text-white'
                   }`}
                 >
-                  {marker.video ? 'Видео' : 'Фото'}
+                  {photoList.length > 0 ? 'Фото' : 'Видео'}
                 </button>
               </div>
             )}

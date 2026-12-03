@@ -5,6 +5,7 @@ import MapControls from './components/MapControls'
 import TopBar, { type QuickKey } from './components/TopBar'
 import FilterPanel from './components/FilterPanel'
 import ChapterModal from './components/ChapterModal'
+import CustomMarkerModal, { type CustomMarkerDraft } from './components/CustomMarkerModal'
 import RouteModal from './components/RouteModal'
 import MarkerCard, { type NearbyItem } from './components/MarkerCard'
 import { METERS_PER_PX } from './config/mapConfig'
@@ -71,6 +72,7 @@ export default function App() {
   const [plannedRoute, setPlannedRoute] = useState<MarkerData[]>([])
   const [activeStopIndex, setActiveStopIndex] = useState(0)
   const [addMode, setAddMode] = useState(false)
+  const [pendingCustomCoords, setPendingCustomCoords] = useState<[number, number] | null>(null)
   const [devMode, setDevMode] = useState(false)
   const [toast, setToast] = useState<string | null>(null)
   const deepLinkHandled = useRef(false)
@@ -558,26 +560,38 @@ export default function App() {
         return
       }
       if (addMode) {
-        const title = window.prompt('Название метки:', 'Моя метка')
         setAddMode(false)
-        if (title === null) return
-        const m: MarkerData = {
-          id: `c${Date.now()}`,
-          category: 'custom',
-          title: title.trim() || 'Моя метка',
-          district: 'Leonida',
-          description: 'Пользовательская метка, сохранённая на вашем устройстве.',
-          coords: [y, x],
-          custom: true,
-        }
-        setCustom((c) => [...c, m])
-        setToast('Метка добавлена в «Мои метки»')
+        setPendingCustomCoords([y, x])
         return
       }
       setSelected(null)
       syncUrlOnDeselect()
     },
     [pickPlayerMode, plannedRoute, found, allMarkers, activatePlannedRoute, devMode, addMode, syncUrlOnDeselect],
+  )
+
+  const closeCustomModal = useCallback(() => setPendingCustomCoords(null), [])
+
+  const handleSaveCustomMarker = useCallback(
+    (draft: CustomMarkerDraft) => {
+      if (!pendingCustomCoords) return
+      const m: MarkerData = {
+        id: `c${Date.now()}`,
+        category: 'custom',
+        title: draft.title,
+        district: 'Leonida',
+        description: draft.description,
+        coords: pendingCustomCoords,
+        custom: true,
+        ...(draft.image ? { image: draft.image } : {}),
+      }
+      setCustom((c) => [...c, m])
+      setEnabled((s) => (s.has('custom') ? s : new Set(s).add('custom')))
+      setPendingCustomCoords(null)
+      selectAndFocus(m)
+      setToast('Метка добавлена в «Мои метки»')
+    },
+    [pendingCustomCoords, selectAndFocus],
   )
 
   const deleteCustom = useCallback(
@@ -829,6 +843,12 @@ export default function App() {
           onDelete={handleDeleteSelected}
         />
       )}
+
+      <CustomMarkerModal
+        coords={pendingCustomCoords}
+        onSave={handleSaveCustomMarker}
+        onClose={closeCustomModal}
+      />
 
       <RouteModal
         open={routeModalOpen}
