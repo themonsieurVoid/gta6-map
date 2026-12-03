@@ -16,6 +16,8 @@ interface Props {
   onOpenFilters: () => void
   foundCount: number
   total: number
+  chapterLabel: string | null
+  onOpenChapter: () => void
   quick: Set<QuickKey>
   onToggleQuick: (k: QuickKey) => void
 }
@@ -27,6 +29,8 @@ const TopBar = memo(function TopBar({
   onOpenFilters,
   foundCount,
   total,
+  chapterLabel,
+  onOpenChapter,
   quick,
   onToggleQuick,
 }: Props) {
@@ -65,6 +69,18 @@ const TopBar = memo(function TopBar({
           <span className={`${chip} bg-[#1A1525]/95 border-accent/50 text-white flex items-center`}>
             Нашёл <b className="mx-1 text-accent">{foundCount}</b> из {total}
           </span>
+          <button
+            onClick={onOpenChapter}
+            className={`${chip} flex items-center gap-1.5 ${
+              chapterLabel
+                ? 'bg-[#1A1525]/95 border-accent text-white hover:bg-accent/20'
+                : 'bg-[#1A1525]/95 border-accent/55 text-white/90 hover:border-accent'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-accent shrink-0" aria-hidden="true" />
+            <span>{chapterLabel ?? 'Моя глава'}</span>
+            <span className="text-accent text-xs leading-none">▾</span>
+          </button>
           {QUICK_FILTERS.map((q) => {
             const on = quick.has(q.key)
             return (

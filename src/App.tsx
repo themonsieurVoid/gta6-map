@@ -4,9 +4,11 @@ import MapView from './components/MapView'
 import MapControls from './components/MapControls'
 import TopBar, { type QuickKey } from './components/TopBar'
 import FilterPanel from './components/FilterPanel'
+import ChapterModal from './components/ChapterModal'
 import MarkerCard, { type NearbyItem } from './components/MarkerCard'
 import { METERS_PER_PX } from './config/mapConfig'
 import { CATEGORIES, CATEGORY_BY_ID } from './data/categories'
+import { CHAPTER_BY_ID, CHAPTER_STORAGE_KEY, type ChapterId } from './data/chapters'
 import { MARKERS } from './data/markers'
 import { buildMapUrl, parseMapUrl, replaceMapUrl } from './utils/urlSync'
 import type { MarkerData } from './types'
@@ -40,6 +42,11 @@ export default function App() {
   const [hideFound, setHideFound] = useState(false)
   const [found, setFound] = useState<Set<string>>(() => new Set(load<string[]>(FOUND_KEY, [])))
   const [custom, setCustom] = useState<MarkerData[]>(() => load<MarkerData[]>(CUSTOM_KEY, []))
+  const [chapterId, setChapterId] = useState<ChapterId | null>(() => {
+    const saved = load<string | null>(CHAPTER_STORAGE_KEY, null)
+    return saved && saved in CHAPTER_BY_ID ? (saved as ChapterId) : null
+  })
+  const [chapterOpen, setChapterOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [selected, setSelected] = useState<MarkerData | null>(null)
   const [routeStart, setRouteStart] = useState<MarkerData | null>(null)
@@ -51,6 +58,10 @@ export default function App() {
 
   useEffect(() => localStorage.setItem(FOUND_KEY, JSON.stringify([...found])), [found])
   useEffect(() => localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom)), [custom])
+  useEffect(() => {
+    if (chapterId) localStorage.setItem(CHAPTER_STORAGE_KEY, JSON.stringify(chapterId))
+    else localStorage.removeItem(CHAPTER_STORAGE_KEY)
+  }, [chapterId])
   useEffect(() => {
     if (!toast) return
     const t = setTimeout(() => setToast(null), 2600)
@@ -226,6 +237,22 @@ export default function App() {
 
   const openFilters = useCallback(() => setFiltersOpen(true), [])
   const closeFilters = useCallback(() => setFiltersOpen(false), [])
+  const openChapter = useCallback(() => setChapterOpen(true), [])
+  const closeChapter = useCallback(() => setChapterOpen(false), [])
+  const handleSelectChapter = useCallback((id: ChapterId) => setChapterId(id), [])
+  const handleResetChapter = useCallback(() => setChapterId(null), [])
+  const handleJumpToChapterMarker = useCallback(
+    (markerId: string) => {
+      const target = allMarkers.find((m) => m.id === markerId)
+      setChapterOpen(false)
+      if (!target) {
+        setToast('Точка не найдена на карте')
+        return
+      }
+      handleSelectOther(target)
+    },
+    [allMarkers, handleSelectOther],
+  )
   const closeSelected = useCallback(() => {
     setSelected(null)
     syncUrlOnDeselect()
@@ -435,6 +462,8 @@ export default function App() {
         onOpenFilters={openFilters}
         foundCount={foundBuiltIn}
         total={MARKERS.length}
+        chapterLabel={chapterId ? CHAPTER_BY_ID[chapterId].shortLabel : null}
+        onOpenChapter={openChapter}
         quick={quick}
         onToggleQuick={toggleQuick}
       />
@@ -533,6 +562,15 @@ export default function App() {
           onDelete={handleDeleteSelected}
         />
       )}
+
+      <ChapterModal
+        open={chapterOpen}
+        chapterId={chapterId}
+        onSelectChapter={handleSelectChapter}
+        onResetChapter={handleResetChapter}
+        onJumpToMarker={handleJumpToChapterMarker}
+        onClose={closeChapter}
+      />
 
       <FilterPanel
         open={filtersOpen}
