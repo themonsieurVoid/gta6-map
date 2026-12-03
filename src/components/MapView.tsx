@@ -1,6 +1,8 @@
 import { memo, useEffect, useRef } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
+import { MarkerClusterGroup, type MarkerCluster } from 'leaflet.markercluster'
+import 'leaflet.markercluster/dist/MarkerCluster.Default.css'
 import {
   createLeonidaTileLayer,
   detectAndApplyOceanColor,
@@ -24,42 +26,34 @@ interface Props {
   plannedRoute: MarkerData[]
   activeStopIndex: number
   initialView?: MapViewState | null
-  /** Отключает zoom-LOD, когда пользователь ищет конкретное место или оставил пару категорий. */
-  bypassLod: boolean
   onSelect: (m: MarkerData) => void
   onSelectRouteStop?: (index: number) => void
   onMapClick: (coords: [number, number]) => void
   onReady: (map: L.Map) => void
 }
 
-/** Ключевые категории, видимые всегда (даже на общем плане). */
-const OVERVIEW_CATS = new Set([
-  'video', 'easter', 'safehouse', 'custom',
-  'banks', 'ammu', 'stations', 'races',
-  'jewelry', 'crime', 'contacts', 'golf', 'fishing',
-])
-
-/** Плотные второстепенные категории, появляющиеся при приближении. */
-const DENSE_CATS = new Set([
-  'atm', 'atm_tow', 'safes', 'chargers', 'food', 'street_food', 'shops_rob',
-  'rare_cars', 'weapons', 'aerial', 'games', 'cards', 'doubloons', 'flamingos',
-  'meteorites', 'scoop', 'encounters',
-])
-
-const MEDIUM_ZOOM_LOD = 1.5
-const CLOSE_ZOOM_LOD = 2.75
 /** Порог зума: ниже — компактные 14px кружки без SVG, начиная с 1.5 — полные 26px бейджи с SVG-иконками. */
 const FULL_BADGE_MIN_ZOOM = 1.5
-
-function passesLod(category: string, zoom: number, bypassLod: boolean): boolean {
-  if (bypassLod || OVERVIEW_CATS.has(category)) return true
-  if (DENSE_CATS.has(category)) return zoom >= CLOSE_ZOOM_LOD
-  return zoom >= MEDIUM_ZOOM_LOD
-}
 
 function getCatColor(category: string): string {
   const cat = category === 'custom' ? CUSTOM_CATEGORY : CATEGORY_BY_ID[category]
   return cat?.color ?? '#EB1E8A'
+}
+
+function makeClusterIcon(cluster: MarkerCluster): L.DivIcon {
+  const count = cluster.getChildCount()
+  const [cls, size] =
+    count >= 100
+      ? ['gta-cluster gta-cluster-lg', 40]
+      : count >= 10
+        ? ['gta-cluster gta-cluster-md', 34]
+        : ['gta-cluster gta-cluster-sm', 28]
+  return L.divIcon({
+    className: 'gta-cluster-wrap',
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
+    html: `<div class="${cls}">${count}</div>`,
+  })
 }
 
 function makeRouteBadgeIcon(label: 'A' | 'B') {
@@ -97,6 +91,18 @@ function makePlayerPinIcon() {
   })
 }
 
+/** Смещает камеру с учётом мобильной шторки снизу / карточки слева на десктопе. */
+function panWithCardOffset(map: L.Map, coords: [number, number], zoom: number) {
+  const pt = map.project(coords, zoom)
+  if (window.innerWidth < 768) {
+    pt.y += Math.round(window.innerHeight * 0.23)
+  } else {
+    pt.x -= 140
+  }
+  const adjusted = map.unproject(pt, zoom)
+  map.setView(adjusted, zoom, { animate: true })
+}
+
 interface LayerEntry {
   marker: MarkerData
   layer: L.Marker
@@ -114,7 +120,6 @@ const MapView = memo(function MapView({
   plannedRoute,
   activeStopIndex,
   initialView,
-  bypassLod,
   onSelect,
   onSelectRouteStop,
   onMapClick,
@@ -122,115 +127,40 @@ const MapView = memo(function MapView({
 }: Props) {
   const elRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<L.Map | null>(null)
-  const groupRef = useRef<L.LayerGroup | null>(null)
+  const clusterRef = useRef<MarkerClusterGroup | null>(null)
   const routeRef = useRef<L.LayerGroup | null>(null)
   const canvasRef = useRef<L.Canvas | null>(null)
   const entriesRef = useRef<Map<string, LayerEntry>>(new Map())
+  const lastBaseModeRef = useRef<BadgeMode>('mini')
 
-  const markersRef = useRef(markers)
   const foundRef = useRef(found)
   const selectedRef = useRef(selected)
-  const routeStartRef = useRef(routeStart)
-  const routeEndRef = useRef(routeEnd)
-  const plannedRouteRef = useRef(plannedRoute)
-  const bypassLodRef = useRef(bypassLod)
   const clickRef = useRef(onMapClick)
   const selectRef = useRef(onSelect)
   const selectStopRef = useRef(onSelectRouteStop)
 
-  markersRef.current = markers
   foundRef.current = found
   selectedRef.current = selected
-  routeStartRef.current = routeStart
-  routeEndRef.current = routeEnd
-  plannedRouteRef.current = plannedRoute
-  bypassLodRef.current = bypassLod
   clickRef.current = onMapClick
   selectRef.current = onSelect
   selectStopRef.current = onSelectRouteStop
 
-  /**
-   * Императивный viewport culling + zoom LOD + адаптивный размер бейджей (14px -> 26px -> 32px).
-   * Не вызывает setState в React.
-   */
-  const syncViewportRef = useRef<() => void>(() => {})
-  syncViewportRef.current = () => {
+  /** Переключает размер иконок (14px ↔ 26px) при пересечении порога зума. */
+  const syncBadgeSizeForZoom = useRef<() => void>(() => {})
+  syncBadgeSizeForZoom.current = () => {
     const map = mapRef.current
-    const group = groupRef.current
-    if (!map || !group) return
-
-    const padded = map.getBounds().pad(0.25)
-    const minY = padded.getSouth()
-    const maxY = padded.getNorth()
-    const minX = padded.getWest()
-    const maxX = padded.getEast()
-    const zoom = map.getZoom()
-    const baseMode: BadgeMode = zoom >= FULL_BADGE_MIN_ZOOM ? 'full' : 'mini'
-
-    const curFound = foundRef.current
+    if (!map) return
+    const nextBaseMode: BadgeMode = map.getZoom() >= FULL_BADGE_MIN_ZOOM ? 'full' : 'mini'
+    if (nextBaseMode === lastBaseModeRef.current) return
+    lastBaseModeRef.current = nextBaseMode
     const curSelectedId = selectedRef.current?.id ?? null
-    const routeStartId = routeStartRef.current?.id ?? null
-    const routeEndId = routeEndRef.current?.id ?? null
-    const plannedIds = new Set(plannedRouteRef.current.map((m) => m.id))
-    const bypass = bypassLodRef.current
-    const entries = entriesRef.current
 
-    const wanted = new Map<string, MarkerData>()
-    for (const m of markersRef.current) {
-      const pinned =
-        m.id === curSelectedId ||
-        m.id === routeStartId ||
-        m.id === routeEndId ||
-        plannedIds.has(m.id)
-      if (!pinned) {
-        const [y, x] = m.coords
-        if (y < minY || y > maxY || x < minX || x > maxX) continue
-        if (!passesLod(m.category, zoom, bypass)) continue
-      }
-      wanted.set(m.id, m)
-    }
-    // Гарантируем, что все точки активного маршрута всегда видны даже при скрытой категории
-    for (const m of plannedRouteRef.current) {
-      wanted.set(m.id, m)
-    }
-
-    // Удаляем вышедшие за экран / скрытые LOD маркеры
-    for (const [id, entry] of entries) {
-      if (!wanted.has(id)) {
-        group.removeLayer(entry.layer)
-        entries.delete(id)
-      }
-    }
-
-    // Добавляем вошедшие маркеры и точечно обновляем иконки при смене зума / выбора / «Нашёл»
-    for (const [id, m] of wanted) {
-      const isFound = curFound.has(id)
-      const isSelected = id === curSelectedId
-      const nextMode: BadgeMode = isSelected ? 'selected' : baseMode
-      const color = getCatColor(m.category)
-
-      const existing = entries.get(id)
-      if (existing) {
-        if (existing.mode !== nextMode || existing.isFound !== isFound) {
-          existing.layer.setIcon(createBadgeIcon(m.category, color, nextMode, isFound))
-          existing.layer.setZIndexOffset(isSelected ? 650 : 0)
-          existing.mode = nextMode
-          existing.isFound = isFound
-        }
-        continue
-      }
-
-      const layer = L.marker(m.coords, {
-        icon: createBadgeIcon(m.category, color, nextMode, isFound),
-        riseOnHover: true,
-        zIndexOffset: isSelected ? 650 : 0,
-      })
-      layer.on('click', (e) => {
-        L.DomEvent.stopPropagation(e)
-        selectRef.current(m)
-      })
-      group.addLayer(layer)
-      entries.set(id, { marker: m, layer, mode: nextMode, isFound })
+    for (const [id, entry] of entriesRef.current) {
+      if (id === curSelectedId) continue
+      if (entry.mode === nextBaseMode) continue
+      const color = getCatColor(entry.marker.category)
+      entry.layer.setIcon(createBadgeIcon(entry.marker.category, color, nextBaseMode, entry.isFound))
+      entry.mode = nextBaseMode
     }
   }
 
@@ -260,13 +190,29 @@ const MapView = memo(function MapView({
     }
     detectAndApplyOceanColor()
 
+    const cluster = new MarkerClusterGroup({
+      maxClusterRadius: 55,
+      disableClusteringAtZoom: 5,
+      chunkedLoading: true,
+      chunkInterval: 100,
+      chunkDelay: 20,
+      removeOutsideVisibleBounds: true,
+      showCoverageOnHover: false,
+      spiderfyOnMaxZoom: true,
+      animate: true,
+      animateAddingMarkers: false,
+      iconCreateFunction: makeClusterIcon,
+    })
+    map.addLayer(cluster as unknown as L.Layer)
+
     mapRef.current = map
     canvasRef.current = renderer
-    groupRef.current = L.layerGroup().addTo(map)
+    clusterRef.current = cluster
     routeRef.current = L.layerGroup().addTo(map)
+    lastBaseModeRef.current = map.getZoom() >= FULL_BADGE_MIN_ZOOM ? 'full' : 'mini'
 
     const onViewChanged = () => {
-      syncViewportRef.current()
+      syncBadgeSizeForZoom.current()
       const c = map.getCenter()
       replaceMapUrl(selectedRef.current?.id ?? null, { zoom: map.getZoom(), y: c.lat, x: c.lng })
     }
@@ -274,14 +220,14 @@ const MapView = memo(function MapView({
     map.on('zoomend', onViewChanged)
     map.on('click', (e: L.LeafletMouseEvent) => clickRef.current([e.latlng.lat, e.latlng.lng]))
 
-    syncViewportRef.current()
     onReady(map)
     return () => {
       map.off('moveend', onViewChanged)
       map.off('zoomend', onViewChanged)
+      cluster.clearLayers()
       map.remove()
       mapRef.current = null
-      groupRef.current = null
+      clusterRef.current = null
       routeRef.current = null
       canvasRef.current = null
       entriesRef.current.clear()
@@ -289,10 +235,85 @@ const MapView = memo(function MapView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Синхронизируем слои при смене фильтров, LOD, выбранной точки, найденных меток или маршрута
+  // Загружаем отфильтрованные маркеры в MarkerClusterGroup единым батчем
   useEffect(() => {
-    syncViewportRef.current()
-  }, [markers, found, bypassLod, selected, routeStart, routeEnd, plannedRoute])
+    const map = mapRef.current
+    const cluster = clusterRef.current
+    if (!map || !cluster) return
+
+    cluster.clearLayers()
+    const entries = new Map<string, LayerEntry>()
+    const baseMode: BadgeMode = map.getZoom() >= FULL_BADGE_MIN_ZOOM ? 'full' : 'mini'
+    lastBaseModeRef.current = baseMode
+
+    const curFound = foundRef.current
+    const curSelectedId = selectedRef.current?.id ?? null
+    const batch: L.Marker[] = []
+
+    const addMarkerToBatch = (m: MarkerData) => {
+      if (entries.has(m.id)) return
+      const isFound = curFound.has(m.id)
+      const isSelected = m.id === curSelectedId
+      const mode: BadgeMode = isSelected ? 'selected' : baseMode
+      const color = getCatColor(m.category)
+      const layer = L.marker(m.coords, {
+        icon: createBadgeIcon(m.category, color, mode, isFound),
+        riseOnHover: true,
+        zIndexOffset: isSelected ? 650 : 0,
+      })
+      layer.on('click', (e) => {
+        L.DomEvent.stopPropagation(e)
+        selectRef.current(m)
+      })
+      entries.set(m.id, { marker: m, layer, mode, isFound })
+      batch.push(layer)
+    }
+
+    for (const m of markers) addMarkerToBatch(m)
+    for (const m of plannedRoute) addMarkerToBatch(m)
+    if (selectedRef.current) addMarkerToBatch(selectedRef.current)
+
+    entriesRef.current = entries
+    if (batch.length > 0) {
+      cluster.addLayers(batch)
+    }
+  }, [markers, plannedRoute])
+
+  // Точечное обновление иконок при изменении selected / found + раскрытие кластера через zoomToShowLayer
+  const selectedId = selected?.id ?? null
+  useEffect(() => {
+    const map = mapRef.current
+    const cluster = clusterRef.current
+    if (!map || !cluster) return
+
+    const baseMode: BadgeMode = map.getZoom() >= FULL_BADGE_MIN_ZOOM ? 'full' : 'mini'
+
+    for (const [id, entry] of entriesRef.current) {
+      const isFound = found.has(id)
+      const isSelected = id === selectedId
+      const nextMode: BadgeMode = isSelected ? 'selected' : baseMode
+      if (entry.mode === nextMode && entry.isFound === isFound) continue
+      const color = getCatColor(entry.marker.category)
+      entry.layer.setIcon(createBadgeIcon(entry.marker.category, color, nextMode, isFound))
+      entry.layer.setZIndexOffset(isSelected ? 650 : 0)
+      entry.mode = nextMode
+      entry.isFound = isFound
+    }
+
+    // Если выбранный маркер (из поиска, ?m=id, «На карте» из глав или «Рядом») скрыт в кластере — раскрываем его
+    if (selected) {
+      const entry = entriesRef.current.get(selected.id)
+      if (entry) {
+        const visibleParent = cluster.getVisibleParent(entry.layer)
+        if (visibleParent !== entry.layer) {
+          cluster.zoomToShowLayer(entry.layer, () => {
+            const z = Math.max(map.getZoom(), 4)
+            panWithCardOffset(map, selected.coords, z)
+          })
+        }
+      }
+    }
+  }, [selected, selectedId, found])
 
   // Отрисовка маршрута A → B, многоточечного маршрута (1, 2, 3...) и пина позиции персонажа
   useEffect(() => {

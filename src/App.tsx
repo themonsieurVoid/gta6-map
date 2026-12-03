@@ -121,9 +121,6 @@ export default function App() {
     })
   }, [allMarkers, enabled, hideFound, found, query, quick])
 
-  // Отключаем zoom-LOD, если пользователь ищет текст, включил быстрый фильтр или выбрал ≤ 5 категорий
-  const bypassLod = query.trim().length > 0 || quick.size > 0 || enabled.size <= 5
-
   /** Плавно центрирует карту на точке со смещением вверх на мобильных (чтобы шторка не закрыла пин). */
   const focusMarkerOnMap = useCallback(
     (m: MarkerData, minZoom?: number) => {
@@ -160,12 +157,12 @@ export default function App() {
     [plannedRoute, selectAndFocus],
   )
 
-  /** Переход к соседней точке («Рядом» / «Ещё в категории») с автовключением её категории. */
+  /** Переход к соседней точке («Рядом» / «Ещё в категории» / «На карте» из глав): раскрывает маркер из кластера. */
   const handleSelectOther = useCallback(
     (m: MarkerData) => {
       setEnabled((s) => (s.has(m.category) ? s : new Set(s).add(m.category)))
       if (hideFound && found.has(m.id)) setHideFound(false)
-      selectAndFocus(m, 2.5)
+      selectAndFocus(m, 5)
     },
     [hideFound, found, selectAndFocus],
   )
@@ -184,11 +181,11 @@ export default function App() {
     setEnabled((s) => (s.has(target.category) ? s : new Set(s).add(target.category)))
     setHideFound(false)
     setSelected(target)
-    const targetZoom = initialUrl.view ? Math.max(initialUrl.view.zoom, 2) : 3.5
+    const targetZoom = initialUrl.view ? Math.max(initialUrl.view.zoom, 5) : 5
     setTimeout(() => {
       focusMarkerOnMap(target, targetZoom)
       replaceMapUrl(target.id, { zoom: targetZoom, y: target.coords[0], x: target.coords[1] })
-    }, 100)
+    }, 140)
   }, [map, allMarkers, initialUrl, focusMarkerOnMap])
 
   // Синхронизируем URL при закрытии карточки (убираем ?m=, сохраняя #zoom/y/x)
@@ -635,7 +632,6 @@ export default function App() {
         plannedRoute={plannedRoute}
         activeStopIndex={activeStopIndex}
         initialView={initialUrl.view}
-        bypassLod={bypassLod}
         onSelect={handleSelectFromMap}
         onSelectRouteStop={handleSelectRouteStop}
         onMapClick={handleMapClick}

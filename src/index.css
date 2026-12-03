@@ -47,6 +47,38 @@ html, body, #root {
   overflow: visible;
 }
 
+/* Круглые кластеры маркеров (MarkerClusterGroup) */
+.gta-cluster-wrap {
+  background: none;
+  border: none;
+}
+
+.gta-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #1a1525;
+  border: 2px solid rgba(255, 255, 255, 0.65);
+  color: #ffffff;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(10, 14, 20, 0.85);
+  transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+  cursor: pointer;
+}
+
+.gta-cluster:hover {
+  transform: scale(1.12);
+  border-color: #eb1e8a;
+  box-shadow: 0 0 14px rgba(235, 30, 138, 0.75), 0 3px 10px rgba(0, 0, 0, 0.7);
+}
+
+.gta-cluster-sm { width: 28px; height: 28px; font-size: 11px; }
+.gta-cluster-md { width: 34px; height: 34px; font-size: 12px; }
+.gta-cluster-lg { width: 40px; height: 40px; font-size: 12px; }
+
 /* Единый контрастный круглый бейдж маркера с тёмно-графитовым центром #16202A */
 .map-badge {
   position: relative;
