@@ -129,19 +129,30 @@ const ChapterModal = memo(function ChapterModal({
             </div>
           </div>
 
-          {/* Предупреждения о пропускаемых предметах/машинах */}
+          {/* Предупреждения о пропускаемых предметах/машинах (или чек-лист 100% во фриплее) */}
           <div>
-            <div className="text-[11px] font-extrabold tracking-widest uppercase text-amber-400 mb-2">
-              Не пропустите до точки невозврата
+            <div
+              className={`text-[11px] font-extrabold tracking-widest uppercase mb-2 ${
+                active.id === 'freeplay' ? 'text-emerald-400' : 'text-amber-400'
+              }`}
+            >
+              {active.missablesHeading}
             </div>
             <div className="space-y-2">
               {active.missables.map((item) => (
                 <div
                   key={item.markerId}
-                  className="rounded-2xl bg-card/85 border border-amber-400/25 p-3 flex items-start gap-2.5"
+                  className={`rounded-2xl bg-card/85 border p-3 flex items-start gap-2.5 ${
+                    active.id === 'freeplay' ? 'border-emerald-400/25' : 'border-amber-400/25'
+                  }`}
                 >
-                  <span className="text-amber-400 text-sm leading-5 shrink-0" aria-hidden="true">
-                    ⚠
+                  <span
+                    className={`text-sm leading-5 shrink-0 ${
+                      active.id === 'freeplay' ? 'text-emerald-400' : 'text-amber-400'
+                    }`}
+                    aria-hidden="true"
+                  >
+                    {active.id === 'freeplay' ? '✓' : '⚠'}
                   </span>
                   <div className="flex-1 min-w-0">
                     <div className="text-[13px] font-semibold text-white">{item.title}</div>

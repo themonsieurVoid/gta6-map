@@ -20,6 +20,7 @@ export interface ChapterInfo {
   unlockedAreas: string[]
   statusText: string
   bestMoney: ChapterMoneyTip[]
+  missablesHeading: string
   missables: ChapterMissable[]
 }
 
@@ -30,189 +31,222 @@ export const CHAPTERS: ChapterInfo[] = [
     id: 'ch1',
     shortLabel: 'Глава 1',
     title: 'Глава 1 — Леонида-Кис',
-    subtitle: 'Старт истории, архипелаг и первые вылазки',
+    subtitle: 'Дом Джейсона в Key Lento, скупщики Брайан и Донни',
     unlockedAreas: ['Key Lento', 'Leonida Keys', 'Southwind', 'Permit Keys', 'Maroon Key'],
     statusText:
-      'Доступен архипелаг Леонида-Кис, стартовое убежище Джейсона, магазины у дома, первые сейфы, рыбалка и тайники с оружием на островах.',
+      'Стартовая база — дом Джейсона на сваях в Key Lento (от Брайана). Открыты магазины у дома вдоль шоссе 1A, первые сейфы и скупщики Брайан (Brian’s Lockup) и Донни. Точка невозврата главы — миссия «Home Sweet Home», после которой дом сгорает.',
     bestMoney: [
       {
+        title: 'Скупщик Брайан — Brian’s Lockup',
+        detail: 'Первая точка сбыта на островах: принимает украшения, наркотики и меченые купюры в Key Lento.',
+        markerId: 'og_fence-005',
+      },
+      {
         title: 'Сейф в Fleeca Bank (Key Lento)',
-        detail: 'Быстрый стартовый куш на островах — проверьте кодовый сейф до выезда на материк.',
+        detail: 'Быстрый стартовый куш на архипелаге до выезда на материк.',
         markerId: 'native_safe_6d32d4eae793e96c',
       },
-      {
-        title: 'Магазины у дома вдоль шоссе 1A',
-        detail: '247 и Xero Food Mart на Кис дают стабильные наличные с минимальным уровнем розыска.',
-        markerId: 'native_shop_region_f887f000_683890743',
-      },
     ],
+    missablesHeading: 'Не пропустите до точки невозврата',
     missables: [
       {
-        title: 'Sniper SM69 — ранняя снайперка',
-        warning: 'Заберите на Ки-Ленто в начале прохождения, пока район спокоен и нет сюжетных блокпостов.',
-        markerId: 'og_weapon-spawn-005',
+        title: 'Медитация с Лусией в доме Джейсона',
+        warning: 'Строго пропускаемая в Главе 1: после утреннего разговора на кухне выйдите с Лусией на балкон с тренажёрами (идёт в зачёт всех медитаций).',
+        markerId: 'og_meditation-002',
       },
       {
-        title: 'Legendary Shotgun на Permit Keys',
-        warning: 'Уникальный дробовик на малом острове — легко пропустить после переезда в Вайс-Сити.',
-        markerId: 'og_weapon-spawn-003',
+        title: 'Одежда на дворовой распродаже (Yard Sale)',
+        warning: 'Эксклюзивная футболка, кроссовки и очки — распродажа исчезает навсегда после завершения Главы 1.',
+        markerId: 'og_clothing-pickups-002',
       },
       {
-        title: 'Башня «Портал Вайс-Сити» (с видео)',
-        warning: 'Первая точка секрета на Ки-Ленто — лучше активировать сразу на старте.',
-        markerId: 'native_vice_city_portal_tower',
+        title: "Трофейный пистолет Donnie's H&L .38",
+        warning: 'Пропускаемое уникальное оружие: доступно только по пути к трейлеру Донни в Главе 1.',
+        markerId: 'og_unique-weapon-039',
+      },
+      {
+        title: 'Книги в доме Джейсона (Ashes of Glory / Lethal by Design)',
+        warning: 'Соберите коллекционные книги в спальне и столовой до пожара в миссии «Home Sweet Home».',
+        markerId: 'og_magazine-040',
       },
     ],
   },
   {
     id: 'ch2',
     shortLabel: 'Глава 2',
-    title: 'Глава 2 — Вайс-Сити',
-    subtitle: 'Выход в мегаполис, налёты на витрины и скупщики',
-    unlockedAreas: ['Vice City', 'Downtown', 'Vice Beach', 'Ocean Beach', 'Balsero', 'Crosstown'],
+    title: 'Глава 2 — Порт-Геллхорн',
+    subtitle: 'Starlet Motel, округ Келли и скупщики Данк и Мозес',
+    unlockedAreas: ['Port Gellhorn', 'Kelly County', 'Capri', 'Ambrosia', 'Grassrivers'],
     statusText:
-      'Открыт Вайс-Сити и Вайс-Бич: ювелирные витрины, ломбарды и скупщик Рэнди, тюнинг-ателье, уличные гонки, банкоматы для буксировки и заказы на редкие авто.',
+      'Убежище героев — номер в Starlet Motel (Port Gellhorn). Открываются скупщик Данк (Dunk’s Trailer) и автомеханик-скупщик Мозес, который выкупает и регистрирует угнанные машины. Точка невозврата главы — миссия «Checking Out» (окончательный переезд в Вайс-Сити).',
     bestMoney: [
       {
-        title: 'Налёты на ювелирные в Даунтауне',
-        detail: 'Высокая прибыль за один заезд — сдавайте добычу скупщику Рэнди в Бальсеро.',
-        markerId: 'native_shop_region_f881c000_940493067',
+        title: 'Скупщик Данк — Dunk’s Trailer',
+        detail: 'Открывается во 2-й главе: принимает краденые товары, меченые купюры и сумки из случайных стычек.',
+        markerId: 'og_fence-008',
       },
       {
-        title: 'Отделение Fleeca — Washington Beach',
-        detail: 'Удобный отход по набережной и ближайший Pay’n’Spray рядом.',
-        markerId: 'native_shop_region_f8863000_3842831305',
+        title: 'Скупщик авто Мозес (Port Gellhorn)',
+        detail: 'Выкупает неразыскиваемые машины, перекрашивает и оформляет редкий транспорт в личный.',
+        markerId: 'og_fence-007',
       },
     ],
+    missablesHeading: 'Не пропустите до точки невозврата',
     missables: [
       {
-        title: "Pegassi '96 Infernus (заказ Рэнди)",
-        warning: 'Завершите ранние заказы Рэнди до сюжетного переезда из центра, чтобы не потерять бонусы.',
-        markerId: 'og_vehicle-request-011',
+        title: 'Карточка Delights: Vicki в Starlet Motel',
+        warning: 'Лежит на полу туалета в офисе за стойкой ресепшена Starlet Motel — становится недоступна после Главы 2.',
+        markerId: 'og_card-delights-002',
       },
       {
-        title: 'Granforma Zorrusso (заказ Рэнди)',
-        warning: 'Редкий суперкар на Оушен-Бич — появляется в свободных окнах между миссиями главы 2.',
-        markerId: 'og_vehicle-request-013',
+        title: 'Соседка Ширли (2 задания в мотеле)',
+        warning: 'Пропускаемая мини-ветка в Главе 2: принесите Ширли ром и угоните скутер подруги, чтобы получить доступ к её авто.',
+        markerId: 'og_random-event-075',
       },
       {
-        title: 'Скупщик Рэнди в Бальсеро',
-        warning: 'Откройте точку сбыта до финала главы, пока доступны выгодные расценки на украшения.',
-        markerId: 'og_fence-009',
+        title: 'Случайные встречи у мотеля (Dumpster Diver и разговор о Заке)',
+        warning: 'Уникальные сценки в Port Gellhorn, привязанные к проживанию в Starlet Motel до миссии «Checking Out».',
+        markerId: 'og_random-event-059',
+      },
+      {
+        title: 'Револьвер Couch Potato Mustang .357 у трейлера Данка',
+        warning: 'Сбейте выстрелом верёвку дивана на дереве перед трейлером Данка и сядьте на него, чтобы забрать трофей.',
+        markerId: 'og_weapon-spawn-078',
       },
     ],
   },
   {
     id: 'ch3',
     shortLabel: 'Глава 3',
-    title: 'Глава 3 — Порт-Геллхорн и Келли',
-    subtitle: 'Западное побережье, Амброзия и нелегальные точки',
-    unlockedAreas: ['Port Gellhorn', 'Kelly County', 'Ambrosia', 'Capri', 'Grassrivers', 'Watson Bay'],
+    title: 'Глава 3 — Вайс-Сити',
+    subtitle: 'Bayside Apartments, 201 и подготовка к The Cartel Heist',
+    unlockedAreas: ['Vice City', 'Downtown', 'Bayside', 'La Perle', 'Vice Beach', 'Ocean Beach'],
     statusText:
-      'Открыты округ Келли, промышленный Порт-Геллхорн, Амброзия и болота Грассриверс: нелегальные логова, новые гаражи для покупки, гонки по бездорожью и редкие маслкары.',
+      'Буби Айк предоставляет квартиру Bayside Apartments, 201. Открывается скупщик Рэнди (заказы на редкие авто) и резак для контейнеров SCOOP. Главная точка невозврата — финал миссии «The Cartel Heist».',
     bestMoney: [
       {
-        title: 'Ювелирный Victoria Lee (Капри)',
-        detail: 'Спокойная точка на западе с простым выходом на шоссе 404.',
-        markerId: 'native_shop_region_f8890000_2098234933',
+        title: 'Скупщик Рэнди и налёты в Даунтауне',
+        detail: 'С 3-й главы Рэнди открывает заказы на редкие машины и выгодный сбыт ювелирных украшений в Бальсеро.',
+        markerId: 'og_fence-009',
       },
       {
-        title: 'Нелегальная точка Backroom Weed Front',
-        detail: 'Зачистка криминальных баз в округе Келли приносит крупные пачки наличных и оружие.',
-        markerId: 'native_criminal_compound_7fc09fac',
+        title: 'Ювелирные Richardson Jewelry & Icegem (Downtown)',
+        detail: 'Крупная выручка за быстрый налёт в центре Вайс-Сити с удобным отходом к ближайшей покраске.',
+        markerId: 'native_shop_region_f881c000_1132372909',
       },
     ],
+    missablesHeading: 'Не пропустите до точки невозврата',
     missables: [
       {
-        title: 'Машина Уаймана (свалка Южного Келли)',
-        warning: 'Уникальный автомобиль Уаймана — заберите до смены контроля районов в конце главы 3.',
-        markerId: 'wyman_scrapyard',
+        title: "Розовый Pfister Growler (Vanessa's Growler) — La Perle",
+        warning:
+          'Обязательно заберите в личный гараж до финала The Cartel Heist! Пароль от ноутбука в квартире: MuffinsQueen15, код гаража Del Rio Boulevard Garage: 92665.',
+        markerId: 'og_standout-vehicle-112',
       },
       {
-        title: "Bravado Devil's Rope Gauntlet",
-        warning: 'Сюжетный редкий маслкар в Амброзии — после завершения ветки Келли его сложнее поймать.',
-        markerId: 'native_story_vehicle_d6b5257b',
+        title: 'Редкое авто у Y Hotel (Piccia Dragon Gate Furia)',
+        warning: 'Уникальный спорткар постояльца у Y Hotel на Vice Beach — заберите до перестройки миссий после The Cartel Heist.',
+        markerId: 'og_standout-vehicle-215',
       },
       {
-        title: 'Шляпа Артура Моргана (пасхалка)',
-        warning: 'Пасхалка на дворовой распродаже в Геллхорне — проверьте, пока активна локация.',
-        markerId: 'native_arthur_morgan_hat_yard_sale',
+        title: "Трофейный пистолет Monty's 1992 Pistol",
+        warning: 'Уникальный пистолет из миссии «The Missing Link» — если не успели подобрать в миссии, сразу вернитесь на задний двор к лестнице бассейна.',
+        markerId: 'og_unique-weapon-091',
+      },
+      {
+        title: 'Гонка с Яго, сюжетная ветка Галифакса и вызов Лусии',
+        warning:
+          'Закройте гонку с Яго, вызов Лусии и миссию Галифакса «Dubious Provenance» (открывает редкий Vapid Hustler на складе Галифакса) до старта The Cartel Heist.',
+        markerId: 'og_vehicle-spawn-180',
+      },
+      {
+        title: "Invetero Coquette Classic (Raul's) и книги в Bayside",
+        warning: 'Просканируйте/заберите ретро-спорткар Рауля до ограбления и соберите книги (Two Pricks in the Bush) в квартире Bayside до переезда в Главе 4.',
+        markerId: 'og_vehicle-spawn-153',
       },
     ],
   },
   {
     id: 'ch4',
     shortLabel: 'Глава 4',
-    title: 'Глава 4 — Округ Леонард и горы Ламмокс',
-    subtitle: 'Озеро Леонида, Белвилл и северные перевалы',
-    unlockedAreas: ['Leonard County', 'Belville', 'Waning Sands', 'Lummox County', 'Grayson', 'Mount Kalaga'],
+    title: 'Глава 4 — Вайс-Бич и Север',
+    subtitle: 'Люкс Y Hotel (Room 701), Ocean Beach и миссия Headliners',
+    unlockedAreas: ['Vice Beach', 'Washington Beach', 'Leonard County', 'Lummox County', 'Belville'],
     statusText:
-      'Открыт север штата: озеро Леонида, нацпарк горы Калага, Грейсон и Моро. Доступны бейсджампинг, воздушные трюки, горные сейфы и редкие заказы на транспорт.',
+      'Валентина селит Джейсона и Лусию в люксе Y Hotel, Room 701 на Вайс-Бич. Открыты северные дороги, заказы Рэнди в округах Леонард и Ламмокс и ключевая сюжетная миссия «Headliners» в Club VYB.',
     bestMoney: [
       {
-        title: 'Сейф RV Safe у озера Таллалоко',
-        detail: 'Выгодный тайник на северной плантации в округе Ламмокс.',
-        markerId: 'native_safe_7dcd239b5a61ebbe',
+        title: 'Заказы Рэнди на суперкары (Vice Beach и Север)',
+        detail: 'Доставка Pegassi Vitello, Granforma Zorrusso и Ascot Paragon приносит крупнейшие выплаты в Главе 4.',
+        markerId: 'og_vehicle-request-013',
       },
       {
-        title: 'Заказы Рэнди в Белвилле и у Таллалоко',
-        detail: 'Доставка редких спорткаров на севере приносит максимальные выплаты.',
-        markerId: 'og_vehicle-request-008',
+        title: 'Отделение Fleeca — Washington Beach',
+        detail: 'Удобное ограбление рядом с базой в Y Hotel.',
+        markerId: 'native_shop_region_f8863000_3842831305',
       },
     ],
+    missablesHeading: 'Не пропустите до точки невозврата',
     missables: [
       {
-        title: 'Pegassi Tempesta (заказ Рэнди)',
-        warning: 'Редкая машина у озера Таллалоко — закройте заказ до перехода к финальной главе.',
+        title: "Уникальный пистолет DWNPLY's K17 (Club VYB)",
+        warning:
+          'Строго пропускаемый в миссии Главы 4 «Headliners»! После драки с DWNPLY выберите остаться в Club VYB, пройдите за диджейский пульт в подсобку слева от лестницы и заберите пистолет.',
+        markerId: 'og_unique-weapon-092',
+      },
+      {
+        title: 'Люкс Y Hotel, Room 701',
+        warning: 'Проверьте все заметки и личные предметы в номере 701 на 7-м этаже до переезда в Pegassi Residences в Главе 5.',
+        markerId: 'og_safehouse-005',
+      },
+      {
+        title: 'Редкие заказы Рэнди до финальной главы',
+        warning: 'Закройте доставку Pegassi Tempesta у озера Таллалоко и Pegassi Vitello в Leaf Links до финала Главы 4.',
         markerId: 'og_vehicle-request-002',
-      },
-      {
-        title: 'Призрачный кот Грейсона',
-        warning: 'Ночная пасхалка в Грейсоне — проверьте в 4-й главе до обострения обстановки на севере.',
-        markerId: 'grayson_ghost_cat_benson_rentals',
-      },
-      {
-        title: 'Смотровая вышка Моро (пасхалка)',
-        warning: 'Скрытая тайна в горах Ламмокс — удобно забрать по пути через Моро.',
-        markerId: 'native_moreau_mysteries_watchtower',
       },
     ],
   },
   {
     id: 'ch5',
     shortLabel: 'Глава 5',
-    title: 'Глава 5 — Финал (точка невозврата)',
-    subtitle: 'Кульминация в Вайс-Сити и подготовка к финальному делу',
-    unlockedAreas: ['Вся Леонида', 'Vice-Dale County', 'Peacock Bay', 'Rialto Islands', 'Leaf Links'],
+    title: 'Глава 5 — Финал сюжета',
+    subtitle: 'Pegassi Residences и гараж планирования Рауля в Stockyard',
+    unlockedAreas: ['Вся Леонида', 'Vice-Dale County', 'Stockyard', 'Peacock Bay', 'Leaf Links'],
     statusText:
-      'Открыта вся карта Леониды, но перед запуском финальной цепочки миссий часть побочных контактов и заказов временно блокируется — закройте важные цели заранее.',
+      'База героев — Pegassi Residences, а в Stockyard открывается гараж планирования ограбления Рауля. Перед финальной развязкой закройте сюжетные трофеи и находки, привязанные к локациям Главы 5.',
     bestMoney: [
       {
-        title: 'Lombank и Shorefront (крупные банки)',
-        detail: 'Крупнейшие банковские отделения в Пикок-Бэй и Даунтауне для максимального капитала.',
+        title: 'Тайник $10,000+ в гараже Рауля (Stockyard)',
+        detail: 'Более $10,000 наличными лежат на втором этаже гаража планирования ограбления.',
+        markerId: 'og_hidden-package-273',
+      },
+      {
+        title: 'Крупные банки Lombank и Shorefront',
+        detail: 'Максимальные выплаты в Peacock Bay и Downtown перед финальным делом.',
         markerId: 'native_catalog_9daaa2f6',
       },
-      {
-        title: 'Особняк преступников на Риальто',
-        detail: 'Богатый криминальный объект на островах — много добычи и элитных машин.',
-        markerId: 'native_criminal_compound_4058221e',
-      },
     ],
+    missablesHeading: 'Не пропустите до точки невозврата',
     missables: [
       {
-        title: 'Pegassi Vitello (заказ Рэнди — Лиф-Линкс)',
-        warning: 'Точка невозврата! Успейте доставить финальный заказ Рэнди до старта концовки.',
+        title: 'Книга «Orca: A Whole Different Animal» (пентхаус Джорджио)',
+        warning: 'Лежит на столе в пентхаусе Джорджио в Главе 5 — легко пропустить во время сюжетного визита.',
+        markerId: 'og_magazine-116',
+      },
+      {
+        title: "Трофейный пистолет Raul's 1922 (гараж в Stockyard)",
+        warning: 'Появляется в Главе 5 на столе в офисе Рауля на втором этаже гаража планирования (остаётся доступен и после сюжета).',
+        markerId: 'og_unique-weapon-086',
+      },
+      {
+        title: "Солнцезащитные очки Рауля (Raul's Sunglasses)",
+        warning: 'Заберите уникальный аксессуар в ящике стола опустевшего офиса склада после событий Главы 5.',
+        markerId: 'og_clothing-pickups-004',
+      },
+      {
+        title: 'Оставшиеся заказы Рэнди (Pegassi Vitello / Ascot Paragon)',
+        warning: 'Проверьте список заказов Рэнди в Leaf Links и Belville перед запуском финальной миссии.',
         markerId: 'og_vehicle-request-006',
-      },
-      {
-        title: 'Подстанция «Портал Вайс-Сити» (с видео)',
-        warning: 'Проверьте ключевые подстанции секрета в Вайс-Дейл до финала главы.',
-        markerId: 'native_vice_city_portal_substation_01',
-      },
-      {
-        title: 'Убежища и гаражи для покупки',
-        warning: 'Скупите нужные гаражи в Вайс-Бич заранее, чтобы сохранить коллекцию редких авто.',
-        markerId: 'native_activity_location_b1d2df11',
       },
     ],
   },
@@ -223,34 +257,40 @@ export const CHAPTERS: ChapterInfo[] = [
     subtitle: 'Свободное исследование и 100% зачистка Леониды',
     unlockedAreas: ['Вся Леонида (100%)', 'Vice City', 'Port Gellhorn', 'Leonida Keys', 'Lummox County'],
     statusText:
-      'Сюжет завершён: без ограничений доступны все 5 855 точек — коллекции карт, фламинго, дублоны, метеориты, трюковые прыжки, воздушные трюки и секреты с видео.',
+      'Сюжетных точек невозврата больше нет: открыта вся карта, постсюжетные трофеи и полная зачистка коллекций, редких авто, трюков и секретов на 100%.',
     bestMoney: [
       {
-        title: 'Лаборатория Оушен-Бич и логова',
-        detail: 'Повторные зачистки криминальных баз и буксировка банкоматов по всему штату.',
-        markerId: 'native_criminal_compound_865ff13b',
-      },
-      {
-        title: 'Крупный банк Shorefront — Даунтаун',
-        detail: 'Максимальный фарм наличных вместе с сейфами в центральных кварталах.',
+        title: 'Крупные банки, сейфы и буксируемые банкоматы',
+        detail: 'Фарм наличных через отделения Shorefront / Lombank, кодовые сейфы и банкоматы (можно утащить).',
         markerId: 'native_shop_region_f881c000_2545769052',
       },
+      {
+        title: 'Скупщики и ломбарды по всему штату',
+        detail: 'Сдавайте собранные украшения, часы и дублоны в ломбардах Вайс-Сити и Порт-Геллхорна.',
+        markerId: 'og_fence-009',
+      },
     ],
+    missablesHeading: 'Что добить на 100% после сюжета',
     missables: [
       {
-        title: 'Серия «Портал Вайс-Сити» (14 точек)',
-        warning: 'Соберите все подстанции пасхалки — используйте фильтр «С видео» для 100% закрытия.',
-        markerId: 'native_vice_city_portal_substation_04',
+        title: "Трофейный пистолет Brian's 1922 (гараж в Hamlet)",
+        warning: 'Гараж рядом с первой машиной Джейсона открывается только после прохождения основного сюжета.',
+        markerId: 'og_unique-weapon-087',
       },
       {
-        title: 'Bravado DriveShaft Gauntlet (Грейсон)',
-        warning: 'Редкий коллекционный автомобиль на севере — отличный экспонат для гаража.',
-        markerId: 'native_vehicle_0dd261bfb20b24e6',
+        title: "Тайник Джейсона «Rainy Day Funds» (Key Lento)",
+        warning: 'Вернитесь на место старого сгоревшего дома Джейсона в Key Lento — деньги спрятаны в металлической коробке.',
+        markerId: 'og_hidden-package-124',
       },
       {
-        title: 'Hobo Shotgun (склад Marabunta Grande)',
-        warning: 'Уникальное оружие в Хемлете для полной коллекции арсенала.',
-        markerId: 'og_weapon-spawn-006',
+        title: 'Редкие авто в SCOOP-контейнерах и заказы Рэнди',
+        warning: 'Вскройте оставшиеся контейнеры SCOOP резаком и соберите редкие модели (Pfister, Pegassi, Bravado) в личные гаражи.',
+        markerId: 'og_vehicle-request-008',
+      },
+      {
+        title: 'Коллекции на 100%: карточки, фламинго, дублоны, метеориты',
+        warning: 'Используйте фильтр «Скрыть найденные» и группу «Коллекции», чтобы закрыть оставшиеся точки без пропусков.',
+        markerId: 'native_vice_city_portal_tower',
       },
     ],
   },
