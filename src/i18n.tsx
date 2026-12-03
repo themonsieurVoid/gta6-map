@@ -91,7 +91,19 @@ export interface Translations {
   routeViewportTitle: string
   routeViewportDesc: string
   clearPlayerPin: string
+  removePinBtn: string
   finishRouteCount: (n: number) => string
+  // FoundMarkersModal
+  foundModalTitle: string
+  foundSearchPlaceholder: string
+  foundAllCategories: string
+  foundShowOnMap: string
+  foundUnmark: string
+  foundEmptyTitle: string
+  foundEmptyHint: string
+  foundNoFilterMatches: string
+  foundResetFilters: string
+  openFoundAria: string
   // MarkerCard
   myMarkersGroup: string
   locationFallback: string
@@ -263,7 +275,18 @@ const EN: Translations = {
   routeViewportTitle: 'Sweep everything visible on screen (up to 30)',
   routeViewportDesc: 'Collects up to 30 active unfound markers inside the current viewport in shortest-path order.',
   clearPlayerPin: 'Remove "I am here" pin',
+  removePinBtn: 'Remove pin',
   finishRouteCount: (n) => `End Route (${n})`,
+  foundModalTitle: 'Found Markers',
+  foundSearchPlaceholder: 'Search found spots…',
+  foundAllCategories: 'All',
+  foundShowOnMap: 'Show',
+  foundUnmark: 'Unmark',
+  foundEmptyTitle: 'No found markers yet',
+  foundEmptyHint: 'Tap any pin on the map and press "Found?" to track your 100% progress across Leonida.',
+  foundNoFilterMatches: 'No found markers match your search or category filter.',
+  foundResetFilters: 'Reset filter',
+  openFoundAria: 'Open found markers list',
   myMarkersGroup: 'MY MARKERS',
   locationFallback: 'Location',
   coordsLabel: 'Coords:',
@@ -428,7 +451,18 @@ const RU: Translations = {
   routeViewportTitle: 'Объехать всё видимое на экране (до 30 мест)',
   routeViewportDesc: 'Собирает до 30 активных ненайденных меток на текущем экране и выстраивает кратчайший порядок обхода.',
   clearPlayerPin: 'Убрать пин «Я здесь»',
+  removePinBtn: 'Убрать пин',
   finishRouteCount: (n) => `Завершить маршрут (${n})`,
+  foundModalTitle: 'Найденные метки',
+  foundSearchPlaceholder: 'Поиск среди найденных…',
+  foundAllCategories: 'Все',
+  foundShowOnMap: 'На карте',
+  foundUnmark: 'Убрать',
+  foundEmptyTitle: 'Пока нет найденных меток',
+  foundEmptyHint: 'Нажмите на любую точку на карте и выберите «Нашёл?», чтобы отмечать прогресс прохождения на 100%.',
+  foundNoFilterMatches: 'По текущему поиску или фильтру ничего не найдено.',
+  foundResetFilters: 'Сбросить фильтр',
+  openFoundAria: 'Открыть список найденных меток',
   myMarkersGroup: 'МОИ МЕТКИ',
   locationFallback: 'Локация',
   coordsLabel: 'Координаты:',

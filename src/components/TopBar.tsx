@@ -14,6 +14,7 @@ interface Props {
   onOpenSync: () => void
   foundCount: number
   total: number
+  onOpenFound: () => void
   chapterLabel: string | null
   onOpenChapter: () => void
   quick: Set<QuickKey>
@@ -30,6 +31,7 @@ const TopBar = memo(function TopBar({
   onOpenSync,
   foundCount,
   total,
+  onOpenFound,
   chapterLabel,
   onOpenChapter,
   quick,
@@ -138,10 +140,18 @@ const TopBar = memo(function TopBar({
         </div>
 
         <div className="flex gap-2 mt-2 overflow-x-auto no-scrollbar pb-1">
-          <span className={`${chip} bg-[#1A1525]/95 border-accent/50 text-white flex items-center`}>
-            {t.foundPrefix} <b className="mx-1 text-accent tabular-nums">{foundCount}</b> {t.foundOf}{' '}
-            <span className="ml-1 tabular-nums">{total}</span>
-          </span>
+          <button
+            type="button"
+            onClick={onOpenFound}
+            aria-label={t.openFoundAria}
+            className={`${chip} bg-[#1A1525]/95 border-accent/55 hover:border-accent hover:bg-accent/15 text-white flex items-center gap-1 cursor-pointer`}
+          >
+            <span>{t.foundPrefix}</span>
+            <b className="text-accent tabular-nums">{foundCount}</b>
+            <span>{t.foundOf}</span>
+            <span className="tabular-nums">{total}</span>
+            <span className="text-accent text-xs leading-none ml-0.5">▾</span>
+          </button>
           <button
             onClick={onOpenChapter}
             className={`${chip} flex items-center gap-1.5 ${

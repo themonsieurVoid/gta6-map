@@ -59,23 +59,40 @@ const RouteModal = memo(function RouteModal({
 
         {/* Route modes */}
         <div className="overflow-y-auto no-scrollbar px-4 pb-5 space-y-2.5">
-          {/* 1. I am here */}
-          <button
-            onClick={onPickPlayerPos}
-            className="w-full flex items-start gap-3 p-3.5 rounded-2xl bg-card hover:bg-card/80 border border-white/10 hover:border-accent/70 text-left transition-colors"
-          >
-            <span className="w-10 h-10 rounded-xl bg-accent/15 border border-accent/50 text-accent flex items-center justify-center shrink-0">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-                <circle cx="12" cy="12" r="7" />
-              </svg>
-            </span>
-            <div className="flex-1 min-w-0">
-              <div className="text-sm font-bold text-white leading-snug">{t.routeHereTitle}</div>
-              <p className="text-xs text-white/60 leading-snug mt-0.5">{t.routeHereDesc}</p>
-            </div>
-          </button>
+          {/* 1. I am here + optional Remove pin button right beside it */}
+          <div className="flex items-stretch gap-2">
+            <button
+              type="button"
+              onClick={onPickPlayerPos}
+              className="flex-1 min-w-0 flex items-start gap-3 p-3.5 rounded-2xl bg-card hover:bg-card/80 border border-white/10 hover:border-accent/70 text-left transition-colors"
+            >
+              <span className="w-10 h-10 rounded-xl bg-accent/15 border border-accent/50 text-accent flex items-center justify-center shrink-0">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <circle cx="12" cy="12" r="3" />
+                  <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
+                  <circle cx="12" cy="12" r="7" />
+                </svg>
+              </span>
+              <div className="flex-1 min-w-0">
+                <div className="text-sm font-bold text-white leading-snug">{t.routeHereTitle}</div>
+                <p className="text-xs text-white/60 leading-snug mt-0.5">{t.routeHereDesc}</p>
+              </div>
+            </button>
+
+            {playerPos && (
+              <button
+                type="button"
+                onClick={onClearPlayerPos}
+                title={t.clearPlayerPin}
+                className="shrink-0 px-3 rounded-2xl bg-card hover:bg-red-500/15 border border-white/10 hover:border-red-400/50 text-xs font-semibold text-white/75 hover:text-red-300 flex flex-col items-center justify-center gap-1 transition-colors"
+              >
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M18 6 6 18M6 6l12 12" />
+                </svg>
+                <span className="whitespace-nowrap">{t.removePinBtn}</span>
+              </button>
+            )}
+          </div>
 
           {/* 2. Nearby loot */}
           <button

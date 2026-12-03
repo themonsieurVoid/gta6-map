@@ -6,6 +6,7 @@ import TopBar, { type QuickKey } from './components/TopBar'
 import FilterPanel from './components/FilterPanel'
 import ChapterModal from './components/ChapterModal'
 import CustomMarkerModal, { type CustomMarkerDraft } from './components/CustomMarkerModal'
+import FoundMarkersModal from './components/FoundMarkersModal'
 import InstallAppModal from './components/InstallAppModal'
 import LegalModal, { type LegalTab } from './components/LegalModal'
 import RouteModal from './components/RouteModal'
@@ -123,6 +124,7 @@ export default function App() {
     return saved && saved in CHAPTER_BY_ID ? (saved as ChapterId) : null
   })
   const [chapterOpen, setChapterOpen] = useState(false)
+  const [foundOpen, setFoundOpen] = useState(false)
   const [filtersOpen, setFiltersOpen] = useState(false)
   const [selected, setSelected] = useState<MarkerData | null>(null)
   const [routeStart, setRouteStart] = useState<MarkerData | null>(null)
@@ -717,11 +719,24 @@ export default function App() {
   const handleNextInCategory = useCallback(() => stepInCategory(1), [stepInCategory])
 
   const foundBuiltIn = useMemo(() => MARKERS.filter((m) => found.has(m.id)).length, [found])
+  const foundMarkers = useMemo(
+    () => allMarkers.filter((m) => found.has(m.id)),
+    [allMarkers, found],
+  )
   const disabledCount = ALL_IDS.length - enabled.size
   const activeFilters = disabledCount + quick.size + (hideFound ? 1 : 0)
 
   const openFilters = useCallback(() => setFiltersOpen(true), [])
   const closeFilters = useCallback(() => setFiltersOpen(false), [])
+  const openFound = useCallback(() => setFoundOpen(true), [])
+  const closeFound = useCallback(() => setFoundOpen(false), [])
+  const handleShowFoundMarker = useCallback(
+    (m: MarkerData) => {
+      setFoundOpen(false)
+      handleSelectOther(m)
+    },
+    [handleSelectOther],
+  )
   const openChapter = useCallback(() => setChapterOpen(true), [])
   const closeChapter = useCallback(() => setChapterOpen(false), [])
   const handleSelectChapter = useCallback((id: ChapterId) => {
@@ -874,6 +889,8 @@ export default function App() {
   const clearPlannedRoute = useCallback(() => {
     setPlannedRoute([])
     setActiveStopIndex(0)
+    setPlayerPos(null)
+    setPickPlayerMode(false)
   }, [])
 
   const toggleFound = useCallback(
@@ -915,6 +932,8 @@ export default function App() {
           setTimeout(() => {
             setPlannedRoute([])
             setActiveStopIndex(0)
+            setPlayerPos(null)
+            setPickPlayerMode(false)
             setToast(t.toastRouteCompleted)
           }, 260)
         }
@@ -1015,6 +1034,8 @@ export default function App() {
   const clearRoute = useCallback(() => {
     setRouteStart(null)
     setRouteEnd(null)
+    setPlayerPos(null)
+    setPickPlayerMode(false)
   }, [])
 
   const handleMapClick = useCallback(
@@ -1152,6 +1173,7 @@ export default function App() {
         onOpenSync={openSync}
         foundCount={foundBuiltIn}
         total={MARKERS.length}
+        onOpenFound={openFound}
         chapterLabel={chapterLabel}
         onOpenChapter={openChapter}
         quick={quick}
@@ -1383,6 +1405,16 @@ export default function App() {
         onBuildViewportRoute={handleBuildViewportRoute}
         onClearRoute={clearPlannedRoute}
         onClose={closeRouteModal}
+      />
+
+      <FoundMarkersModal
+        open={foundOpen}
+        foundMarkers={foundMarkers}
+        totalBuiltIn={MARKERS.length}
+        foundBuiltInCount={foundBuiltIn}
+        onShowOnMap={handleShowFoundMarker}
+        onUnmark={toggleFound}
+        onClose={closeFound}
       />
 
       <ChapterModal
