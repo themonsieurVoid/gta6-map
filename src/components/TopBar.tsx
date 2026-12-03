@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { useLang } from '../i18n'
 import type { QuickKey } from '../types'
+import type { SyncStatus } from './SyncModal'
 export type { QuickKey }
 
 interface Props {
@@ -8,6 +9,9 @@ interface Props {
   onQuery: (q: string) => void
   activeFilters: number
   onOpenFilters: () => void
+  syncCode: string | null
+  syncStatus: SyncStatus
+  onOpenSync: () => void
   foundCount: number
   total: number
   chapterLabel: string | null
@@ -21,6 +25,9 @@ const TopBar = memo(function TopBar({
   onQuery,
   activeFilters,
   onOpenFilters,
+  syncCode,
+  syncStatus,
+  onOpenSync,
   foundCount,
   total,
   chapterLabel,
@@ -57,6 +64,34 @@ const TopBar = memo(function TopBar({
               ✕
             </button>
           )}
+
+          {/* Кнопка облачной синхронизации */}
+          <button
+            type="button"
+            onClick={onOpenSync}
+            aria-label={t.syncAria}
+            title={syncCode ? `${t.syncAria}: ${syncCode}` : t.syncAria}
+            className={`relative w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 transition-colors ${
+              syncCode
+                ? 'bg-card border-accent/60 text-white hover:bg-accent/25'
+                : 'bg-card border-white/10 text-white/80 hover:text-white hover:border-accent/60'
+            }`}
+          >
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
+            </svg>
+            {syncCode && (
+              <span
+                className={`absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full border-2 border-[#1A1525] ${
+                  syncStatus === 'syncing'
+                    ? 'bg-amber-400'
+                    : syncStatus === 'error'
+                      ? 'bg-red-400'
+                      : 'bg-emerald-400'
+                }`}
+              />
+            )}
+          </button>
 
           {/* Переключатель языка EN | RU */}
           <div

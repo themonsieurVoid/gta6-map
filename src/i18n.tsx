@@ -181,6 +181,42 @@ export interface Translations {
   toastAddModeHint: string
   toastDevModeHint: string
   toastAppInstalled: string
+  // Cloud Sync
+  syncAria: string
+  syncModalTitle: string
+  syncModalSubtitle: string
+  syncThisDeviceHeading: string
+  syncThisDeviceDesc: string
+  syncCreateBtn: string
+  syncCreatingBtn: string
+  syncCodeLabel: string
+  syncCopyBtn: string
+  syncCopiedBtn: string
+  syncAutoHint: string
+  syncStatusSyncing: string
+  syncStatusSynced: string
+  syncStatusError: string
+  syncNowBtn: string
+  syncUnlinkBtn: string
+  syncRestoreHeading: string
+  syncRestoreDesc: string
+  syncCodePlaceholder: string
+  syncRestoreBtn: string
+  syncRestoringBtn: string
+  syncErrNotFound: string
+  syncErrInvalidCode: string
+  syncErrNetwork: string
+  toastSyncCreated: (code: string) => string
+  toastSyncCopied: (code: string) => string
+  toastSyncRestored: (count: number) => string
+  toastSyncUnlinked: string
+  // Legal links & tabs
+  legalAbout: string
+  legalPrivacy: string
+  legalTerms: string
+  legalAboutShort: string
+  legalPrivacyShort: string
+  legalTermsShort: string
 }
 
 const EN: Translations = {
@@ -310,6 +346,40 @@ const EN: Translations = {
   toastAddModeHint: 'Tap anywhere on the map to place your marker',
   toastDevModeHint: 'Dev Mode: clicking the map copies coordinates',
   toastAppInstalled: 'App installed!',
+  syncAria: 'Cloud Sync',
+  syncModalTitle: 'Cloud Sync',
+  syncModalSubtitle: 'Sync your found locations & story chapter across devices',
+  syncThisDeviceHeading: 'This Device',
+  syncThisDeviceDesc: 'Generate an anonymous 6-character code to back up your progress without an email or password.',
+  syncCreateBtn: 'Create Sync Code',
+  syncCreatingBtn: 'Creating…',
+  syncCodeLabel: 'Your sync code',
+  syncCopyBtn: 'Copy',
+  syncCopiedBtn: 'Copied ✓',
+  syncAutoHint: 'Changes to found spots and chapter auto-sync in the background.',
+  syncStatusSyncing: 'Syncing…',
+  syncStatusSynced: 'Synced to cloud',
+  syncStatusError: 'Sync error — retry below',
+  syncNowBtn: 'Sync Now',
+  syncUnlinkBtn: 'Unlink device',
+  syncRestoreHeading: 'Restore from Another Device',
+  syncRestoreDesc: 'Enter a sync code from another device to load its progress and keep both devices linked.',
+  syncCodePlaceholder: 'e.g. LND-482',
+  syncRestoreBtn: 'Restore',
+  syncRestoringBtn: 'Loading…',
+  syncErrNotFound: 'Code not found. Double-check the characters and try again.',
+  syncErrInvalidCode: 'Enter a valid 6-character code like LND-482.',
+  syncErrNetwork: 'Could not reach sync server. Please try again later.',
+  toastSyncCreated: (code) => `Sync code created: ${code}`,
+  toastSyncCopied: (code) => `Sync code copied: ${code}`,
+  toastSyncRestored: (count) => `Progress restored: ${count} found spots ✓`,
+  toastSyncUnlinked: 'Sync code unlinked from this device',
+  legalAbout: 'About & Disclaimer',
+  legalPrivacy: 'Privacy Policy',
+  legalTerms: 'Terms of Use',
+  legalAboutShort: 'About',
+  legalPrivacyShort: 'Privacy',
+  legalTermsShort: 'Terms',
 }
 
 const RU: Translations = {
@@ -439,6 +509,40 @@ const RU: Translations = {
   toastAddModeHint: 'Нажмите на карту, чтобы поставить метку',
   toastDevModeHint: 'Режим разработчика: клик копирует координаты',
   toastAppInstalled: 'Приложение установлено!',
+  syncAria: 'Облачная синхронизация',
+  syncModalTitle: 'Синхронизация',
+  syncModalSubtitle: 'Перенос найденных меток и главы между устройствами',
+  syncThisDeviceHeading: 'Это устройство',
+  syncThisDeviceDesc: 'Создайте анонимный 6-значный код, чтобы сохранять прогресс без регистрации, почты и паролей.',
+  syncCreateBtn: 'Создать код синхронизации',
+  syncCreatingBtn: 'Создание…',
+  syncCodeLabel: 'Ваш код синхронизации',
+  syncCopyBtn: 'Копировать',
+  syncCopiedBtn: 'Скопировано ✓',
+  syncAutoHint: 'Отмеченные метки и выбранная глава синхронизируются автоматически в фоне.',
+  syncStatusSyncing: 'Сохранение…',
+  syncStatusSynced: 'Синхронизировано',
+  syncStatusError: 'Ошибка синхронизации',
+  syncNowBtn: 'Обновить сейчас',
+  syncUnlinkBtn: 'Отвязать код',
+  syncRestoreHeading: 'Загрузить с другого устройства',
+  syncRestoreDesc: 'Введите код с другого устройства, чтобы перенести прогресс и связать оба устройства.',
+  syncCodePlaceholder: 'Например: LND-482',
+  syncRestoreBtn: 'Загрузить',
+  syncRestoringBtn: 'Загрузка…',
+  syncErrNotFound: 'Код не найден. Проверьте правильность ввода и попробуйте снова.',
+  syncErrInvalidCode: 'Введите 6-значный код вида LND-482.',
+  syncErrNetwork: 'Не удалось связаться с сервером синхронизации. Попробуйте позже.',
+  toastSyncCreated: (code) => `Код синхронизации создан: ${code}`,
+  toastSyncCopied: (code) => `Код скопирован: ${code}`,
+  toastSyncRestored: (count) => `Прогресс загружен: ${count} найденных меток ✓`,
+  toastSyncUnlinked: 'Код синхронизации отвязан от устройства',
+  legalAbout: 'О проекте и дисклеймер',
+  legalPrivacy: 'Политика конфиденциальности',
+  legalTerms: 'Условия использования',
+  legalAboutShort: 'О проекте',
+  legalPrivacyShort: 'Конфиденциальность',
+  legalTermsShort: 'Условия',
 }
 
 interface LangContextValue {

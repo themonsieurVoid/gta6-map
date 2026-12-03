@@ -7,7 +7,9 @@ import FilterPanel from './components/FilterPanel'
 import ChapterModal from './components/ChapterModal'
 import CustomMarkerModal, { type CustomMarkerDraft } from './components/CustomMarkerModal'
 import InstallAppModal from './components/InstallAppModal'
+import LegalModal, { type LegalTab } from './components/LegalModal'
 import RouteModal from './components/RouteModal'
+import SyncModal, { type SyncStatus } from './components/SyncModal'
 import MarkerCard, { type NearbyItem } from './components/MarkerCard'
 import { METERS_PER_PX } from './config/mapConfig'
 import { CATEGORIES, CATEGORY_BY_ID } from './data/categories'
@@ -28,6 +30,7 @@ const ALL_IDS = [...CATEGORIES.map((c) => c.id), 'custom']
 const FOUND_KEY = 'gta6map.found'
 const CUSTOM_KEY = 'gta6map.custom'
 const PLAYER_POS_KEY = 'gta6map.playerPos'
+const SYNC_CODE_KEY = 'sync_code'
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>
@@ -119,8 +122,20 @@ export default function App() {
   const [isStandalone, setIsStandalone] = useState(detectStandalone)
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null)
   const [installModalOpen, setInstallModalOpen] = useState(false)
+  const [syncCode, setSyncCode] = useState<string | null>(() => {
+    try {
+      const saved = localStorage.getItem(SYNC_CODE_KEY)?.trim().toUpperCase()
+      return saved && /^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(saved) ? saved : null
+    } catch {
+      return null
+    }
+  })
+  const [syncOpen, setSyncOpen] = useState(false)
+  const [syncStatus, setSyncStatus] = useState<SyncStatus>('idle')
+  const [legalTab, setLegalTab] = useState<LegalTab | null>(null)
   const isIos = useMemo(detectIos, [])
   const deepLinkHandled = useRef(false)
+  const skipNextAutoSync = useRef(true)
 
   useEffect(() => localStorage.setItem(FOUND_KEY, JSON.stringify([...found])), [found])
   useEffect(() => localStorage.setItem(CUSTOM_KEY, JSON.stringify(custom)), [custom])
@@ -186,6 +201,150 @@ export default function App() {
   }, [installPrompt])
 
   const closeInstallModal = useCallback(() => setInstallModalOpen(false), [])
+  const openSync = useCallback(() => setSyncOpen(true), [])
+  const closeSync = useCallback(() => setSyncOpen(false), [])
+  const openLegalFromFilter = useCallback((tab: LegalTab) => {
+    setFiltersOpen(false)
+    setLegalTab(tab)
+  }, [])
+  const closeLegal = useCallback(() => setLegalTab(null), [])
+
+  const pushProgressToCloud = useCallback(
+    async (code: string, foundSet: Set<string>, chapter: ChapterId | null) => {
+      setSyncStatus('syncing')
+      try {
+        const res = await fetch('/api/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            code,
+            foundIds: [...foundSet],
+            ...(chapter ? { chapter } : {}),
+          }),
+        })
+        if (!res.ok) throw new Error('sync_failed')
+        setSyncStatus('synced')
+      } catch {
+        setSyncStatus('error')
+      }
+    },
+    [],
+  )
+
+  // Auto-sync found markers and chapter changes with 1.5s debounce when sync_code is linked
+  useEffect(() => {
+    if (skipNextAutoSync.current) {
+      skipNextAutoSync.current = false
+      return
+    }
+    if (!syncCode) return
+    const timer = setTimeout(() => {
+      void pushProgressToCloud(syncCode, found, chapterId)
+    }, 1500)
+    return () => clearTimeout(timer)
+  }, [syncCode, found, chapterId, pushProgressToCloud])
+
+  const handleCreateSyncCode = useCallback(async () => {
+    setSyncStatus('syncing')
+    try {
+      const res = await fetch('/api/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          foundIds: [...found],
+          ...(chapterId ? { chapter: chapterId } : {}),
+        }),
+      })
+      if (!res.ok) throw new Error('sync_failed')
+      const data = (await res.json()) as { code?: string }
+      if (!data.code) throw new Error('missing_code')
+      skipNextAutoSync.current = true
+      localStorage.setItem(SYNC_CODE_KEY, data.code)
+      setSyncCode(data.code)
+      setSyncStatus('synced')
+      setToast(t.toastSyncCreated(data.code))
+    } catch (err) {
+      setSyncStatus('error')
+      throw err
+    }
+  }, [found, chapterId, t])
+
+  const handleSyncNow = useCallback(async () => {
+    if (!syncCode) return
+    await pushProgressToCloud(syncCode, found, chapterId)
+  }, [syncCode, found, chapterId, pushProgressToCloud])
+
+  const handleRestoreSyncCode = useCallback(
+    async (
+      rawCode: string,
+    ): Promise<{ ok: boolean; error?: 'not_found' | 'invalid' | 'network' }> => {
+      const cleaned = rawCode.trim().toUpperCase().replace(/\s+/g, '')
+      const normalized = /^[A-Z0-9]{6}$/.test(cleaned)
+        ? `${cleaned.slice(0, 3)}-${cleaned.slice(3)}`
+        : cleaned
+      if (!/^[A-Z0-9]{3}-[A-Z0-9]{3}$/.test(normalized)) {
+        return { ok: false, error: 'invalid' }
+      }
+      try {
+        const res = await fetch(`/api/sync/${encodeURIComponent(normalized)}`, {
+          cache: 'no-store',
+        })
+        if (res.status === 404) return { ok: false, error: 'not_found' }
+        if (!res.ok) return { ok: false, error: 'network' }
+        const data = (await res.json()) as {
+          code?: string
+          foundIds?: unknown
+          chapter?: unknown
+        }
+        const restoredIds = Array.isArray(data.foundIds)
+          ? data.foundIds.filter((id): id is string => typeof id === 'string')
+          : []
+        const restoredChapter =
+          typeof data.chapter === 'string' && data.chapter in CHAPTER_BY_ID
+            ? (data.chapter as ChapterId)
+            : null
+        const resolvedCode = typeof data.code === 'string' ? data.code : normalized
+
+        skipNextAutoSync.current = true
+        setFound(new Set(restoredIds))
+        setChapterId(restoredChapter)
+        localStorage.setItem(SYNC_CODE_KEY, resolvedCode)
+        setSyncCode(resolvedCode)
+        setSyncStatus('synced')
+        setSyncOpen(false)
+        setToast(t.toastSyncRestored(restoredIds.length))
+        return { ok: true }
+      } catch {
+        return { ok: false, error: 'network' }
+      }
+    },
+    [t],
+  )
+
+  const handleCopySyncCode = useCallback(
+    (code: string) => {
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard
+          .writeText(code)
+          .then(() => setToast(t.toastSyncCopied(code)))
+          .catch(() => setToast(code))
+      } else {
+        setToast(code)
+      }
+    },
+    [t],
+  )
+
+  const handleUnlinkSyncCode = useCallback(() => {
+    try {
+      localStorage.removeItem(SYNC_CODE_KEY)
+    } catch {
+      // ignore storage errors
+    }
+    setSyncCode(null)
+    setSyncStatus('idle')
+    setToast(t.toastSyncUnlinked)
+  }, [t.toastSyncUnlinked])
 
   const allMarkers = useMemo(() => [...MARKERS, ...custom], [custom])
 
@@ -770,6 +929,9 @@ export default function App() {
         onQuery={setQuery}
         activeFilters={activeFilters}
         onOpenFilters={openFilters}
+        syncCode={syncCode}
+        syncStatus={syncStatus}
+        onOpenSync={openSync}
         foundCount={foundBuiltIn}
         total={MARKERS.length}
         chapterLabel={chapterLabel}
@@ -924,14 +1086,28 @@ export default function App() {
 
       <MapControls map={map} />
 
-      <a
-        href="https://map.gtadb.org"
-        target="_blank"
-        rel="noreferrer"
-        className="hidden sm:inline-flex fixed z-[450] right-16 bottom-[max(0.75rem,env(safe-area-inset-bottom))] px-2 py-1 rounded-lg bg-[#1A1525]/85 border border-white/10 text-[10px] text-white/60 hover:text-white transition-colors"
-      >
-        {t.mapCredit}
-      </a>
+      <div className="hidden sm:inline-flex items-center gap-2 fixed z-[450] right-16 bottom-[max(0.75rem,env(safe-area-inset-bottom))] px-2.5 py-1 rounded-lg bg-[#1A1525]/85 border border-white/10 text-[10px] text-white/60">
+        <button type="button" onClick={() => setLegalTab('about')} className="hover:text-white transition-colors">
+          {t.legalAboutShort}
+        </button>
+        <span aria-hidden="true">·</span>
+        <button type="button" onClick={() => setLegalTab('privacy')} className="hover:text-white transition-colors">
+          {t.legalPrivacyShort}
+        </button>
+        <span aria-hidden="true">·</span>
+        <button type="button" onClick={() => setLegalTab('terms')} className="hover:text-white transition-colors">
+          {t.legalTermsShort}
+        </button>
+        <span className="text-white/25" aria-hidden="true">|</span>
+        <a
+          href="https://map.gtadb.org"
+          target="_blank"
+          rel="noreferrer"
+          className="hover:text-white transition-colors"
+        >
+          {t.mapCredit}
+        </a>
+      </div>
 
       {selected && (
         <MarkerCard
@@ -963,6 +1139,21 @@ export default function App() {
       />
 
       <InstallAppModal open={installModalOpen} isIos={isIos} onClose={closeInstallModal} />
+
+      <SyncModal
+        open={syncOpen}
+        syncCode={syncCode}
+        syncStatus={syncStatus}
+        foundCount={foundBuiltIn}
+        onCreateCode={handleCreateSyncCode}
+        onSyncNow={handleSyncNow}
+        onRestoreCode={handleRestoreSyncCode}
+        onCopyCode={handleCopySyncCode}
+        onUnlinkCode={handleUnlinkSyncCode}
+        onClose={closeSync}
+      />
+
+      <LegalModal tab={legalTab} onChangeTab={setLegalTab} onClose={closeLegal} />
 
       <RouteModal
         open={routeModalOpen}
@@ -1000,6 +1191,7 @@ export default function App() {
         onClearCustom={clearCustom}
         showInstallButton={!isStandalone}
         onInstallApp={handleInstallApp}
+        onOpenLegal={openLegalFromFilter}
       />
 
       {toast && (

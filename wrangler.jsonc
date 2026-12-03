@@ -6,6 +6,12 @@
     "directory": "./dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/", "/index.html"]
-  }
+    "run_worker_first": ["/", "/index.html", "/robots.txt", "/sitemap.xml", "/api/*"]
+  },
+  "kv_namespaces": [
+    {
+      "binding": "PROGRESS_KV",
+      "id": "02292905e7a14e959ad9dad3646a70de"
+    }
+  ]
 }

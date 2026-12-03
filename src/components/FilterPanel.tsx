@@ -2,6 +2,7 @@ import { memo, useState } from 'react'
 import { CATEGORIES, CUSTOM_CATEGORY, GROUPS } from '../data/categories'
 import { getCategoryName, getGroupName, useLang } from '../i18n'
 import type { Category } from '../types'
+import type { LegalTab } from './LegalModal'
 
 interface Props {
   open: boolean
@@ -18,6 +19,7 @@ interface Props {
   onClearCustom: () => void
   showInstallButton?: boolean
   onInstallApp?: () => void
+  onOpenLegal?: (tab: LegalTab) => void
 }
 
 function Check({ state }: { state: 'on' | 'off' | 'mixed' }) {
@@ -163,6 +165,34 @@ const FilterPanel = memo(function FilterPanel(p: Props) {
               </div>
               <span className="text-white/45 text-sm">›</span>
             </button>
+          )}
+
+          {p.onOpenLegal && (
+            <div className="pt-2 pb-1 px-2 border-t border-white/10 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[11px] text-white/50">
+              <button
+                type="button"
+                onClick={() => p.onOpenLegal!('about')}
+                className="hover:text-white transition-colors"
+              >
+                {t.legalAbout}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => p.onOpenLegal!('privacy')}
+                className="hover:text-white transition-colors"
+              >
+                {t.legalPrivacy}
+              </button>
+              <span aria-hidden="true">·</span>
+              <button
+                type="button"
+                onClick={() => p.onOpenLegal!('terms')}
+                className="hover:text-white transition-colors"
+              >
+                {t.legalTerms}
+              </button>
+            </div>
           )}
         </div>
       </div>
