@@ -17,6 +17,7 @@ export const CATEGORIES: Category[] = [
 
   // Heists & Cash
   { id: 'safes', name_en: 'Safes', name_ru: 'Сейфы', group: 'heist', color: '#F59E0B', icon: '🔐', quick: ['money'] },
+  { id: 'keypad_doors', name_en: 'Keypad Doors', name_ru: 'Кодовые двери', group: 'heist', color: '#F59E0B', icon: '🔑', quick: ['money'] },
   { id: 'atm_tow', name_en: 'Towable ATMs', name_ru: 'Банкоматы (можно утащить)', group: 'heist', color: '#38BDF8', icon: '🏧', quick: ['money'] },
   { id: 'atm', name_en: 'ATMs', name_ru: 'Банкоматы', group: 'heist', color: '#38BDF8', icon: '$', quick: ['money'] },
   { id: 'banks', name_en: 'Banks', name_ru: 'Банки', group: 'heist', color: '#FB7185', icon: '🏦', quick: ['money'] },

@@ -5,7 +5,7 @@ import type { Lang, MarkerData } from '../types'
 /** Категории для режима «Объехать ближайшие: деньги, коллекции, тачки» */
 export const LOOT_ROUTE_CATS = new Set([
   // Деньги и ограбления
-  'safes', 'atm_tow', 'atm', 'banks', 'jewelry', 'pawn', 'convenience', 'shops_rob', 'crime',
+  'safes', 'keypad_doors', 'atm_tow', 'atm', 'banks', 'jewelry', 'pawn', 'convenience', 'shops_rob', 'crime',
   // Коллекции и секреты
   'video', 'easter', 'cards', 'doubloons', 'flamingos', 'meteorites', 'scoop', 'reading', 'art', 'misc',
   // Редкие автомобили
