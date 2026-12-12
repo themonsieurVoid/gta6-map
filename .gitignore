@@ -5,7 +5,8 @@ dist/
 
 # Сырые данные импорта и временные Python-скрипты
 raw_data/
-scripts/
+scripts/*
+!scripts/generate-shorts.mjs
 *.py
 __pycache__/
 
@@ -15,3 +16,6 @@ __pycache__/
 .env.*
 .DS_Store
 Thumbs.db
+
+# Сгенерированные шорты
+shorts-output/

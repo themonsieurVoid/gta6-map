@@ -1180,9 +1180,9 @@ export default function App() {
         onToggleQuick={toggleQuick}
       />
 
-      {/* Planned route progress pill */}
+      {/* Planned route progress pill (z-[950] above mobile MarkerCard z-[900]) */}
       {plannedRoute.length > 0 && (
-        <div className="fixed z-[800] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/65 shadow-2xl shadow-black/70">
+        <div className="fixed z-[950] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 px-3 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/65 shadow-2xl shadow-black/70">
           <button
             onClick={() => handleSelectRouteStop(activeStopIndex)}
             className="flex items-center gap-1.5 text-left min-w-0"
@@ -1211,9 +1211,9 @@ export default function App() {
         </div>
       )}
 
-      {/* Active A -> B route banner */}
+      {/* Active A -> B route banner (z-[950] above mobile MarkerCard z-[900]) */}
       {plannedRoute.length === 0 && routeStart && routeEnd && routeDistance && (
-        <div className="fixed z-[800] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/60 shadow-2xl shadow-black/70">
+        <div className="fixed z-[950] top-[7.5rem] left-1/2 -translate-x-1/2 max-w-[calc(100vw-1.5rem)] flex items-center gap-2.5 px-3.5 py-2 rounded-2xl bg-[#1A1525]/95 border border-accent/60 shadow-2xl shadow-black/70">
           <button
             onClick={() =>
               map?.fitBounds(L.latLngBounds([routeStart.coords, routeEnd.coords]).pad(0.35), { animate: true })

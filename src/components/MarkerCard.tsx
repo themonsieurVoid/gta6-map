@@ -97,6 +97,7 @@ const MarkerCard = memo(function MarkerCard({
   const [photoIdx, setPhotoIdx] = useState(0)
   const [imgError, setImgError] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
+  const [linkCopied, setLinkCopied] = useState(false)
 
   const currentPhoto = photoList[photoIdx] ?? null
 
@@ -105,7 +106,23 @@ const MarkerCard = memo(function MarkerCard({
     setPhotoIdx(0)
     setImgError(false)
     setMoreOpen(false)
+    setLinkCopied(false)
   }, [marker.id])
+
+  const handleCopyDirectLink = () => {
+    const directUrl = `${window.location.origin}/?m=${encodeURIComponent(marker.id)}`
+    if (navigator.clipboard?.writeText) {
+      navigator.clipboard
+        .writeText(directUrl)
+        .then(() => {
+          setLinkCopied(true)
+          setTimeout(() => setLinkCopied(false), 1600)
+        })
+        .catch(() => onShare())
+    } else {
+      onShare()
+    }
+  }
 
   const navDisabled = categoryTotal <= 1
 
@@ -115,13 +132,13 @@ const MarkerCard = memo(function MarkerCard({
       role="dialog"
       aria-label={title}
     >
-      <div className="bg-[#1A1525]/95 border border-white/10 rounded-t-3xl md:rounded-3xl shadow-2xl shadow-black/80 max-h-[82vh] md:max-h-[calc(100vh-8.5rem)] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]">
+      <div className="bg-[#1A1525]/95 border border-white/10 rounded-t-3xl md:rounded-3xl shadow-2xl shadow-black/80 max-h-[48vh] md:max-h-[calc(100vh-8.5rem)] flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]">
         {/* Mobile sheet handle */}
         <div className="md:hidden pt-2 pb-0.5 flex justify-center shrink-0">
           <div className="h-1 w-9 rounded-full bg-white/20" />
         </div>
 
-        <div className="overflow-y-auto no-scrollbar px-4 pt-2 md:pt-3.5 pb-4 space-y-2.5">
+        <div className="flex-1 min-h-0 overflow-y-auto no-scrollbar px-4 pt-2 md:pt-3.5 pb-4 space-y-2.5">
           {/* 1. Header: icon + GROUP · SUBCATEGORY + close */}
           <div className="flex items-center gap-2">
             <span
@@ -142,9 +159,72 @@ const MarkerCard = memo(function MarkerCard({
             </button>
           </div>
 
-          {/* 2. Title + location (District, County) + coordinates badge */}
+          {/* 2. Title + compact direct link copy (?m=id) + location & coordinates */}
           <div>
-            <h3 className="text-[17px] font-bold leading-snug text-white break-words">{title}</h3>
+            <div className="flex items-start gap-2">
+              <h3 className="flex-1 min-w-0 text-[17px] font-bold leading-snug text-white break-words">{title}</h3>
+              <button
+                type="button"
+                onClick={handleCopyDirectLink}
+                aria-label={t.share}
+                title={`?m=${marker.id}`}
+                className={`mt-0.5 shrink-0 h-7 px-2 rounded-lg border text-[11px] font-semibold flex items-center gap-1 transition-colors ${
+                  linkCopied
+                    ? 'bg-accent border-accent text-white'
+                    : 'bg-card border-white/10 text-white/75 hover:text-white hover:border-accent/60'
+                }`}
+              >
+                {linkCopied ? (
+                  <span>✓</span>
+                ) : (
+                  <svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.3"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+                    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+                  </svg>
+                )}
+              </button>
+            </div>
+
+            {/* Horizontal screenshot strip in header when photos exist */}
+            {photoList.length > 0 && (
+              <div className="flex gap-2 mt-2 overflow-x-auto no-scrollbar pb-0.5">
+                {photoList.map((url, idx) => (
+                  <a
+                    key={url}
+                    href={url}
+                    target="_blank"
+                    rel="noreferrer"
+                    title={t.openPhotoFull}
+                    onClick={() => {
+                      setPhotoIdx(idx)
+                      setViewMode('media')
+                    }}
+                    className={`shrink-0 h-16 w-28 rounded-xl overflow-hidden border bg-card block transition-colors ${
+                      viewMode === 'media' && photoIdx === idx
+                        ? 'border-accent'
+                        : 'border-white/15 hover:border-accent/70'
+                    }`}
+                  >
+                    <img
+                      src={url}
+                      alt={`${title} #${idx + 1}`}
+                      loading="lazy"
+                      className="w-full h-full object-cover"
+                    />
+                  </a>
+                ))}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
               {locationLabel && (
